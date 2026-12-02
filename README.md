@@ -2,8 +2,10 @@
 
 Noctalia plugin for the [hyprglaze](https://github.com/Denyl911/hyprglaze)
 wallpaper daemon: **effects, themes and Shadertoy per output** (shader,
-`channel0..3`, audio), instance start/stop with a two-click confirm, health for
-every monitor, a bar widget, a control-center shortcut and a launcher provider
+`channel0..3`, audio), **real thumbnails** rendered headlessly by
+`hyprglaze --preview`, a **“Noctalia (live)” theme** that follows the shell
+palette, instance start/stop with a two-click confirm, health for every
+monitor, a bar widget, a control-center shortcut and a launcher provider
 (`hg`).
 
 The plugin lives in [`hyprglaze/`](hyprglaze/) and is indexed by

@@ -4,10 +4,11 @@ Effect, theme and Shadertoy control for the
 [hyprglaze](https://github.com/Denyl911/hyprglaze) wallpaper daemon, in a
 Noctalia panel, bar widget and control-center shortcut.
 
-Status: complete — effect, theme and Shadertoy pickers per output with a
-staged, atomic Apply; per-output instance actions (start, two-click stop with
-an exact `--output` pattern); health in the panel, widget and launcher; unit
-suite plus a nested-Hyprland e2e. The design and contract live in
+Status: complete — effect, theme and Shadertoy pickers per output with real
+thumbnails and a staged, atomic Apply; per-output instance actions; health in
+the panel, widget and launcher; a “Noctalia (live)” theme generated from the
+shell palette and kept in sync; unit suite plus a nested-Hyprland e2e. The
+design and contract live in
 [`docs/noctalia-integration.md`](https://github.com/Denyl911/hyprglaze/blob/master/docs/noctalia-integration.md).
 
 ## What it does
@@ -19,6 +20,13 @@ suite plus a nested-Hyprland e2e. The design and contract live in
   (`ok`, `error`, `stale`, `starting`, `stopped`, `config-error`).
 - Shows the focused output's effect in the bar and opens the panel from the
   widget or the control-center tile.
+- Effect and Shadertoy cards carry real thumbnails rendered headlessly by
+  `hyprglaze --preview` (cached in the plugin data dir, generated for the
+  visible page only). A flat render is detected from the sidecar and shown as
+  “no preview” instead of a blank card.
+- “Noctalia (live)” in the theme picker is generated from the shell palette;
+  the service rewrites it when the palette changes and nudges the outputs that
+  use it, so the wallpaper follows the shell theme.
 - Disables Noctalia's own wallpaper surface on outputs where hyprglaze runs
   (`hide_noctalia_wallpaper`, runtime-only, re-applied by the service) so the
   two backgrounds do not fight.
@@ -56,9 +64,10 @@ tests/e2e.sh            # unit + lint + a real daemon in a nested Hyprland
 noctalia plugins lint hyprglaze
 ```
 
-`tests/e2e.sh` applies one `--set` batch to a nested daemon, then asserts the
-status file (`effect`, `theme`, `reload_seq == 1`), a single hot reload and
-that `--dump -j` agrees; the nested part is skipped outside Hyprland.
+`tests/e2e.sh` renders one thumbnail (PNG + sidecar) and, inside Hyprland,
+applies one `--set` batch to a nested daemon, then asserts the status file
+(`effect`, `theme`, `reload_seq == 1`), a single hot reload and that
+`--dump -j` agrees; the nested part is skipped outside Hyprland.
 
 ## Requirements
 

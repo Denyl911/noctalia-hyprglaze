@@ -91,6 +91,19 @@ _G.noctalia = {
   log = function() end,
   tr = function(key) return key end,
   readFile = function(path) return files[path] end,
+  fileExists = function(path) return files[path] ~= nil end,
+  mkdirAll = function() return true end,
+  renameFile = function(from, to)
+    calls.renames = calls.renames or {}
+    calls.renames[#calls.renames + 1] = { from = from, to = to }
+    return true
+  end,
+  fileInfo = function(path) return _G.FILE_INFO and _G.FILE_INFO[path] or nil end,
+  getColor = function(role)
+    local colors = _G.COLOR_ROLES or {}
+    return colors[role]
+  end,
+  isDarkMode = function() return true end,
   writeFile = function(path, content)
     calls.writes[#calls.writes + 1] = { path = path, content = content }
     return true
@@ -121,10 +134,19 @@ _G.noctalia = {
   },
   json = {
     decode = function(text)
+      if type(text) == "string" and text:find('"blank"', 1, true) then return _G.SIDECAR end
       if type(text) == "string" and text:find('"pid"', 1, true) then return STATUS_FIXTURE end
+      if _G.DECODE_OVERRIDE ~= nil then return _G.DECODE_OVERRIDE end
       return DUMP_FIXTURE
     end,
-    encode = function() return '{"encoded":true}' end,
+    encode = function(value)
+      if type(value) == "table" and type(value[1]) == "table" and value[1].name then
+        local names = {}
+        for _, item in ipairs(value) do names[#names + 1] = item.name end
+        return table.concat(names, ",")
+      end
+      return '{"encoded":true}'
+    end,
   },
 }
 
@@ -380,6 +402,87 @@ end)
 eq(#dirs, 2, "shaders parse_dirs drops empty entries")
 eq(dirs[1], "/home/tester/shaders", "shaders expands ~")
 eq(dirs[2], "/abs/sh", "shaders keeps absolute dirs")
+
+-------------------------------------------------------------------- previews --
+local previews = load("previews")
+eq(previews.slug("a/b:c d"), "a_b_c_d", "previews slug")
+eq(previews.effect_key("fire", "Nord"), "effect:fire@Nord", "previews effect key")
+eq(previews.shader_key("/s/x.frag", "Nord"):sub(1, 19), "shader:/s/x.frag@0#", "previews shader key includes mtime")
+
+local preview_argv = previews.argv({
+  config_path = "/cfg.toml", effect = "fire", theme = "Nord", size = "480x270", frames = 300,
+}, "/data/p.png")
+table_eq(preview_argv, {
+  "hyprglaze", "--config", "/cfg.toml", "--preview", "/data/p.png",
+  "--effect", "fire", "--preview-size", "480x270", "--preview-frames", "300",
+  "--theme", "Nord",
+}, "previews argv")
+local shader_argv = previews.argv({ config_path = "/c", effect = "shadertoy", shader = "/s/x.frag" }, "/p.png")
+check(shader_argv[#shader_argv - 1] == "--shader" and shader_argv[#shader_argv] == "/s/x.frag", "previews shader argv")
+
+local pv_path = previews.path_for("x")
+files[pv_path] = "png"
+files[pv_path .. ".json"] = '{"blank":false}'
+_G.SIDECAR = { blank = false }
+eq(previews.result_for("x"), pv_path, "previews result for a usable image")
+_G.SIDECAR = { blank = true }
+eq(previews.result_for("x"), false, "previews result for a blank image")
+_G.SIDECAR = nil
+files[pv_path] = nil
+
+responses = {}
+local done_key, done_value
+local job_path = previews.path_for("job")
+files[job_path] = "png"
+files[job_path .. ".json"] = '{"blank":false}'
+_G.SIDECAR = { blank = false }
+previews.request({
+  key = "job", effect = "fire", theme = "Nord", config_path = "/c",
+  on_done = function(key, value) done_key, done_value = key, value end,
+})
+eq(done_key, "job", "previews runs the queued job")
+eq(done_value, job_path, "previews reports the cached path")
+_G.SIDECAR = nil
+
+------------------------------------------------------------- noctalia theme --
+local nt = load("noctalia_theme")
+_G.COLOR_ROLES = {
+  surface = "#101010", on_surface = "#eeeeee", primary = "#aabbcc",
+  shadow = "#000000", error = "#ff0000", on_error = "#ffffff",
+  tertiary = "#00ff00", on_tertiary = "#000000", secondary = "#0000ff",
+  on_secondary = "#ffffff", primary_container = "#222222",
+  secondary_container = "#333333", outline_variant = "#444444",
+  tertiary_container = "#555555", hover = "#666666", on_surface_variant = "#777777",
+  on_primary = "#000000",
+}
+local roles = nt.roles()
+eq(#roles.colors, 16, "live theme has 16 colors")
+eq(roles.background, "#101010", "live theme background")
+eq(roles.foreground, "#eeeeee", "live theme foreground")
+eq(roles.variant, "dark", "live theme variant")
+local sig_before = nt.signature(roles)
+_G.COLOR_ROLES.primary = "#123456"
+local sig_after = nt.signature(nt.roles())
+check(sig_before ~= sig_after, "live theme signature tracks palette changes")
+_G.COLOR_ROLES.primary = "#aabbcc"
+
+local entry = nt.entry(roles)
+eq(entry.name, nt.NAME, "live theme entry name")
+eq(entry.color_01, roles.colors[1], "live theme color_01")
+eq(entry.color_16, roles.colors[16], "live theme color_16")
+
+local theme_path = nt.path()
+files[theme_path] = "[]"
+_G.DECODE_OVERRIDE = { { name = "Other" }, { name = nt.NAME } }
+calls.writes = {}
+calls.renames = {}
+check(nt.write(roles), "live theme write succeeds")
+local written = calls.writes[#calls.writes]
+eq(written.path, theme_path .. ".tmp", "live theme writes through a temp file")
+eq(written.content, "Other," .. nt.NAME, "live theme merge keeps other entries and replaces its own")
+eq(calls.renames[#calls.renames].to, theme_path, "live theme renames into place")
+_G.DECODE_OVERRIDE = nil
+files[theme_path] = nil
 
 -------------------------------------------------------------------- service --
 -- Two responses per refresh: the dump, then pgrep.

@@ -77,5 +77,12 @@
   "launcher.no_matches": "Sin resultados",
   "launcher.loading": "Cargando inventarios…",
   "launcher.no_output": "No hay salida enfocada donde aplicar",
-  "launcher.failed": "Error al aplicar"
+  "launcher.failed": "Error al aplicar",
+  "preview.rendering": "Generando…",
+  "preview.unavailable": "sin preview",
+  "preview.queue": "Generando previews…",
+  "panel.live_theme": "en vivo",
+  "panel.theme_write_failed": "No se pudo escribir el tema en vivo",
+  "settings.follow_noctalia_theme.label": "Seguir el tema de Noctalia",
+  "settings.follow_noctalia_theme.description": "Mantiene el tema “Noctalia (live)” sincronizado con la paleta del shell."
 }

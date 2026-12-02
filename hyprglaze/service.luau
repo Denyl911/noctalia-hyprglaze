@@ -9,7 +9,9 @@
 
 local config = require("./lib/config.luau")
 local dump = require("./lib/dump.luau")
+local fmt = require("./lib/fmt.luau")
 local instances = require("./lib/instances.luau")
+local noctalia_theme = require("./lib/noctalia_theme.luau")
 local snapshot = require("./lib/snapshot.luau")
 local status = require("./lib/status.luau")
 
@@ -40,6 +42,7 @@ local config_path = config.resolve()
 local installed = noctalia.commandExists("hyprglaze")
 local started = {}
 local last = nil
+local last_theme_sig = nil
 
 local function publish(snap)
   last = snap
@@ -71,6 +74,39 @@ local function suppress_wallpaper(snap)
   for _, out in ipairs(snap.outputs) do
     if out.instance then
       noctalia.setWallpaperEnabled(out.name, false)
+    end
+  end
+end
+
+-- The live theme: rewrite the generated entry when the shell palette changes
+-- and nudge the daemons that use it so they re-read themes.json. The panel
+-- writes the file on selection; this keeps it following afterwards.
+local function sync_live_theme(snap)
+  if not setting_bool("follow_noctalia_theme", true) then return end
+  local used = false
+  for _, out in ipairs(snap.outputs or {}) do
+    if out.theme == noctalia_theme.NAME then used = true end
+  end
+  if not used then
+    last_theme_sig = nil
+    return
+  end
+
+  local roles = noctalia_theme.roles()
+  local sig = noctalia_theme.signature(roles)
+  if sig == last_theme_sig then return end
+  last_theme_sig = sig
+
+  if not noctalia_theme.write(roles) then
+    noctalia.log("hyprglaze: could not write the live theme")
+    return
+  end
+  for _, out in ipairs(snap.outputs or {}) do
+    if out.theme == noctalia_theme.NAME and out.instance then
+      noctalia.runAsync({
+        "hyprglaze", "--config", config_path, "--output", out.name,
+        "--set", "theme=" .. fmt.toml_value(noctalia_theme.NAME),
+      })
     end
   end
 end
@@ -117,6 +153,7 @@ local function refresh()
         now = noctalia.nowMs(),
       })
       publish(snap)
+      sync_live_theme(snap)
       suppress_wallpaper(snap)
       maybe_start_missing(snap)
     end)
@@ -150,6 +187,12 @@ end
 function onIpc(event, _payload)
   if event == "refresh" then
     refresh()
+  elseif event == "live-theme" then
+    -- Regenerate the live theme file from the current shell palette (also
+    -- used by tests and by "apply the live theme" tooling).
+    if noctalia_theme.write(noctalia_theme.roles()) then
+      noctalia.log("hyprglaze: live theme written")
+    end
   elseif event == "selftest" then
     local dir = noctalia.pluginDataDir()
     if dir then

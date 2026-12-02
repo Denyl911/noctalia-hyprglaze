@@ -47,6 +47,20 @@ fi
 "$HG" --help | grep -q -- '--set' || fail "hyprglaze lacks --set (update it)"
 "$HG" --help | grep -q -- '--dump' || fail "hyprglaze lacks --dump (update it)"
 
+# Thumbnail generation is headless and needs no compositor.
+if "$HG" --help | grep -q -- '--preview'; then
+  PREV=$(mktemp -d /tmp/hg-preview.XXXXXX)
+  timeout 90 "$HG" --preview "$PREV/p.png" --effect windowglow --preview-size 320x180 --preview-frames 60 >/dev/null 2>&1 ||
+    { rm -rf "$PREV"; fail "preview render"; }
+  [ -s "$PREV/p.png" ] || { rm -rf "$PREV"; fail "preview PNG missing"; }
+  jq -e '.blank == false and .stddev > 0' "$PREV/p.png.json" >/dev/null 2>&1 ||
+    { cat "$PREV/p.png.json" 2>/dev/null; rm -rf "$PREV"; fail "preview sidecar"; }
+  rm -rf "$PREV"
+  ok "preview PNG + sidecar"
+else
+  echo "skip preview e2e (hyprglaze lacks --preview)"
+fi
+
 if [ -z "${WAYLAND_DISPLAY:-}" ] || [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
   echo "skip nested e2e (not inside a Wayland Hyprland session)"
   echo "all e2e checks passed"
