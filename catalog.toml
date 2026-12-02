@@ -1,0 +1,11 @@
+[[plugin]]
+id           = "Denyl911/hyprglaze"
+name         = "Hyprglaze Wallpaper"
+version      = "0.1.0"
+author       = "Denyl911"
+license      = "MIT"
+icon         = "sparkles"
+description  = "Effect, theme and Shadertoy control for the hyprglaze wallpaper daemon."
+plugin_api   = 43
+tags         = ["wallpaper", "hyprland", "shaders"]
+dependencies = ["hyprglaze"]

@@ -1,0 +1,344 @@
+-- Plain-Lua harness for the plugin's pure modules and the service entry.
+-- The library files avoid Luau-only syntax (no `+=`, no backtick strings, no
+-- type annotations) so this runs with the system Lua; relative `require`s are
+-- overridden to load the .luau modules directly.
+--
+--   lua tests/run.lua .        (from the repo root)
+
+local root = arg[1] or "."
+local plugin_dir = root .. "/hyprglaze/"
+
+local failures = 0
+local checks = 0
+
+local function check(cond, msg)
+  checks = checks + 1
+  if not cond then
+    failures = failures + 1
+    print("FAIL: " .. msg)
+  end
+end
+
+local function eq(actual, expected, msg)
+  check(actual == expected, msg .. " (got " .. tostring(actual) .. ", want " .. tostring(expected) .. ")")
+end
+
+local function table_eq(actual, expected, msg)
+  if type(actual) ~= "table" or type(expected) ~= "table" or #actual ~= #expected then
+    check(false, msg .. " (length/type mismatch)")
+    return
+  end
+  for i = 1, #expected do
+    if actual[i] ~= expected[i] then
+      check(false, msg .. " at " .. tostring(i) .. ": got " .. tostring(actual[i]) .. ", want " .. tostring(expected[i]))
+      return
+    end
+  end
+  check(true, msg)
+end
+
+--------------------------------------------------------------------- stubs --
+local state_store, watchers = {}, {}
+local calls = { run = {}, writes = {}, wallpapers = {}, intervals = {} }
+local responses = {}
+local files = {}
+local env = {
+  HOME = "/home/tester",
+  XDG_CONFIG_HOME = "/home/tester/.config",
+  XDG_RUNTIME_DIR = "/run/user/1000",
+}
+local config_values = {
+  poll_ms = 2000,
+  hide_noctalia_wallpaper = true,
+  auto_start_missing = false,
+  config_path = "",
+  shader_dirs = {},
+}
+local outputs = {
+  { name = "DP-1", width = 2560, height = 1440, focused = true },
+  { name = "HDMI-A-1", width = 1920, height = 1080, focused = false },
+}
+local exists = { hyprglaze = true, pgrep = true }
+
+local STATUS_FIXTURE = { pid = 1234, ok = false, last_error = "UnexpectedToken", reload_seq = 3 }
+local DUMP_FIXTURE = {
+  version = 1,
+  effect = "particles",
+  theme = "Rosé Pine",
+  shader_resolved = "shaders/particles.frag",
+  outputs = {
+    ["DP-1"] = {
+      effect = "shadertoy",
+      theme = "Nord",
+      shader_resolved = "/home/tester/shaders/Auroras.frag",
+    },
+  },
+}
+
+_G.noctalia = {
+  getenv = function(key) return env[key] end,
+  expandPath = function(path)
+    if path:sub(1, 2) == "~/" then return env.HOME .. path:sub(2) end
+    return path
+  end,
+  getConfig = function(key) return config_values[key] end,
+  commandExists = function(name) return exists[name] == true end,
+  nowMs = function() return 1000 end,
+  setUpdateInterval = function(ms) calls.intervals[#calls.intervals + 1] = ms end,
+  outputs = function() return outputs end,
+  log = function() end,
+  tr = function(key) return key end,
+  readFile = function(path) return files[path] end,
+  writeFile = function(path, content)
+    calls.writes[#calls.writes + 1] = { path = path, content = content }
+    return true
+  end,
+  pluginDataDir = function() return "/tmp/hyprglaze-plugin-data" end,
+  setWallpaperEnabled = function(name, enabled)
+    calls.wallpapers[#calls.wallpapers + 1] = { name = name, enabled = enabled }
+  end,
+  runAsync = function(argv, cb)
+    calls.run[#calls.run + 1] = argv
+    local response = table.remove(responses, 1) or { exitCode = 0, stdout = "", stderr = "" }
+    if cb then cb(response) end
+    return true
+  end,
+  state = {
+    set = function(key, value)
+      state_store[key] = value
+      local list = watchers[key]
+      if list then
+        for _, fn in ipairs(list) do fn(value) end
+      end
+    end,
+    get = function(key) return state_store[key] end,
+    watch = function(key, fn)
+      watchers[key] = watchers[key] or {}
+      table.insert(watchers[key], fn)
+    end,
+  },
+  json = {
+    decode = function(text)
+      if type(text) == "string" and text:find('"pid"', 1, true) then return STATUS_FIXTURE end
+      return DUMP_FIXTURE
+    end,
+    encode = function() return '{"encoded":true}' end,
+  },
+}
+
+_G.require = function(path)
+  local rel = path:gsub("^%./", "")
+  local direct = plugin_dir .. rel
+  local f = io.open(direct, "r")
+  if f then
+    f:close()
+    return dofile(direct)
+  end
+  return dofile(plugin_dir .. "lib/" .. rel)
+end
+
+local function load(module)
+  return dofile(plugin_dir .. "lib/" .. module .. ".luau")
+end
+
+----------------------------------------------------------------------- fmt --
+local fmt = load("fmt")
+eq(fmt.toml_string("Rosé Pine"), '"Rosé Pine"', "fmt keeps non-ASCII")
+eq(fmt.toml_string('a"b'), '"a\\"b"', "fmt escapes quotes")
+eq(fmt.toml_string("a\\b"), '"a\\\\b"', "fmt escapes backslashes")
+eq(fmt.toml_string("a\nb"), '"a\\nb"', "fmt escapes newlines")
+eq(fmt.toml_value(true), "true", "fmt booleans")
+eq(fmt.toml_value(false), "false", "fmt booleans false")
+eq(fmt.toml_value(0.25), "0.25", "fmt numbers")
+
+----------------------------------------------------------------- instances --
+local instances = load("instances")
+local pgrep_text = table.concat({
+  "1234 /home/tester/.local/bin/hyprglaze --config /home/tester/.config/hypr/hyprglaze.toml --output DP-1",
+  "2345 hyprglaze --output DP-10 --effect fire",
+  "3456 hyprglaze --output HDMI-A-1",
+  "4567 hyprglaze --output DP-1 --theme \"Rosé Pine\" --shader /tmp/x.frag",
+  "9999 vim hyprglaze.txt",
+}, "\n")
+
+local list = instances.parse(pgrep_text)
+eq(#list, 4, "instances parse keeps only hyprglaze executables")
+eq(list[1].pid, 1234, "instances pid")
+eq(list[1].output, "DP-1", "instances output")
+eq(list[1].config, "/home/tester/.config/hypr/hyprglaze.toml", "instances config")
+eq(list[1].has_override, false, "instances plain launch has no override")
+eq(list[2].output, "DP-10", "instances DP-10 parses")
+eq(list[2].has_override, true, "instances --effect is an override")
+eq(list[3].has_override, false, "instances --status-file is not an override")
+eq(list[4].has_override, true, "instances --theme/--shader are overrides")
+
+local by_output = instances.by_output(list)
+eq(by_output["DP-10"].pid, 2345, "instances by_output")
+eq(by_output["HDMI-A-1"].pid, 3456, "instances by_output HDMI")
+eq(instances.by_output({})["DP-1"], nil, "instances empty map")
+
+eq(instances.kill_pattern("DP-1"), "hyprglaze .*--output DP-1( |$)", "kill pattern exact output")
+eq(instances.kill_pattern("DP.1"), "hyprglaze .*--output DP\\.1( |$)", "kill pattern escapes regex dots")
+
+-------------------------------------------------------------------- config --
+local config = load("config")
+config_values.config_path = "~/custom/cfg.toml"
+eq(config.resolve(), "/home/tester/custom/cfg.toml", "config honours the override with ~")
+config_values.config_path = ""
+eq(config.resolve(), "/home/tester/.config/hypr/hyprglaze.toml", "config uses XDG_CONFIG_HOME")
+local saved_xdg = env.XDG_CONFIG_HOME
+env.XDG_CONFIG_HOME = nil
+eq(config.resolve(), "/home/tester/.config/hypr/hyprglaze.toml", "config falls back to HOME")
+env.XDG_CONFIG_HOME = saved_xdg
+
+--------------------------------------------------------------------- status --
+local status = load("status")
+eq(status.path("DP-1"), "/run/user/1000/hyprglaze/DP-1.json", "status path")
+eq(status.path("DP/1 x"), "/run/user/1000/hyprglaze/DP_1_x.json", "status path sanitizes")
+files["/run/user/1000/hyprglaze/DP-1.json"] = '{"pid":1234}'
+local st = status.read("DP-1")
+eq(st.pid, 1234, "status reads the file")
+eq(status.read("HDMI-A-1"), nil, "status missing file is nil")
+files["/run/user/1000/hyprglaze/HDMI-A-1.json"] = "not json"
+eq(status.read("HDMI-A-1") ~= nil, true, "status decodes through noctalia.json (stub returns the status fixture)")
+
+------------------------------------------------------------------- snapshot --
+local snapshot = load("snapshot")
+local built = snapshot.build({
+  outputs = outputs,
+  dump = DUMP_FIXTURE,
+  instances = { { pid = 1234 } },
+  instance_map = { ["DP-1"] = { pid = 1234 } },
+  statuses = { ["DP-1"] = STATUS_FIXTURE },
+  config_path = "/cfg.toml",
+  now = 42,
+})
+eq(built.outputs[1].name, "DP-1", "snapshot order")
+eq(built.outputs[1].effect, "shadertoy", "snapshot resolves per-output effect")
+eq(built.outputs[1].theme, "Nord", "snapshot resolves per-output theme")
+eq(built.outputs[1].health, "error", "snapshot reports status error")
+eq(built.outputs[1].last_error, "UnexpectedToken", "snapshot exposes last_error")
+eq(built.outputs[1].instance.pid, 1234, "snapshot exposes the instance")
+eq(built.outputs[2].effect, "particles", "snapshot falls back to the base effect")
+eq(built.outputs[2].health, "stopped", "snapshot stopped without an instance")
+eq(built.updated_ms, 42, "snapshot timestamp")
+
+local no_dump = snapshot.build({ outputs = outputs, dump_error = "hyprglaze: error", instances = {}, config_path = "/c" })
+eq(no_dump.outputs[1].health, "config-error", "snapshot config-error when the dump fails")
+
+local stale = snapshot.build({
+  outputs = { outputs[1] },
+  dump = DUMP_FIXTURE,
+  instance_map = { ["DP-1"] = { pid = 9 } },
+  statuses = { ["DP-1"] = { pid = 1234, ok = true } },
+  config_path = "/c",
+})
+eq(stale.outputs[1].health, "stale", "snapshot stale when the status pid differs")
+
+local starting = snapshot.build({
+  outputs = { outputs[1] },
+  dump = DUMP_FIXTURE,
+  instance_map = { ["DP-1"] = { pid = 9 } },
+  statuses = {},
+  config_path = "/c",
+})
+eq(starting.outputs[1].health, "starting", "snapshot starting without a status file")
+
+---------------------------------------------------------------------- apply --
+local apply = load("apply")
+local argv = apply.argv("/cfg.toml", "DP-1", {
+  { key = "effect", value = "shadertoy" },
+  { key = "shadertoy.channel0", value = "/tmp/a b.png" },
+})
+table_eq(argv, {
+  "hyprglaze", "--config", "/cfg.toml", "--output", "DP-1",
+  "--set", 'effect="shadertoy"',
+  "--set", 'shadertoy.channel0="/tmp/a b.png"',
+}, "apply builds one batched argv")
+
+-------------------------------------------------------------------- service --
+-- Two responses per refresh: the dump, then pgrep.
+responses = {
+  { exitCode = 0, stdout = '{"version":1}', stderr = "" },
+  {
+    exitCode = 0,
+    stdout = table.concat({
+      "1234 /home/tester/.local/bin/hyprglaze --config /home/tester/.config/hypr/hyprglaze.toml --output DP-1",
+    }, "\n"),
+    stderr = "",
+  },
+}
+files["/run/user/1000/hyprglaze/DP-1.json"] = '{"pid":1234,"ok":false,"last_error":"UnexpectedToken","reload_seq":3}'
+
+dofile(plugin_dir .. "service.luau")
+local snap = state_store["hyprglaze"]
+check(snap ~= nil, "service publishes a snapshot")
+eq(snap.installed, true, "service reports installed")
+eq(#snap.outputs, 2, "service covers every connected output")
+eq(snap.outputs[1].effect, "shadertoy", "service resolves DP-1 effect")
+eq(snap.outputs[1].health, "error", "service DP-1 health error from the status file")
+eq(snap.outputs[1].instance.pid, 1234, "service DP-1 instance pid")
+eq(snap.outputs[2].health, "stopped", "service HDMI-A-1 stopped")
+eq(snap.config_path, "/home/tester/.config/hypr/hyprglaze.toml", "service config path")
+eq(calls.intervals[#calls.intervals], 2000, "service sets the poll interval")
+
+-- The dump call is argv form, then pgrep.
+table_eq(calls.run[1], {
+  "hyprglaze", "--config", "/home/tester/.config/hypr/hyprglaze.toml", "--dump", "-j",
+}, "service dumps the config with argv form")
+table_eq(calls.run[2], { "pgrep", "-af", "hyprglaze" }, "service lists instances")
+
+-- The wallpaper is suppressed only where an instance runs.
+local suppressed_dp1, suppressed_hdmi = false, false
+for _, call in ipairs(calls.wallpapers) do
+  if call.name == "DP-1" and call.enabled == false then suppressed_dp1 = true end
+  if call.name == "HDMI-A-1" then suppressed_hdmi = true end
+end
+check(suppressed_dp1, "service disables the Noctalia wallpaper on DP-1")
+check(not suppressed_hdmi, "service leaves outputs without an instance alone")
+
+-- Auto-start disabled: no hyprglaze start calls (only dump + pgrep).
+local start_calls = 0
+for _, call in ipairs(calls.run) do
+  if call[2] == "--config" and call[4] == "--output" then start_calls = start_calls + 1 end
+end
+eq(start_calls, 0, "service does not start instances when auto_start_missing is off")
+
+-- Selftest event writes the snapshot to the plugin data dir.
+onIpc("selftest")
+local wrote = false
+for _, call in ipairs(calls.writes) do
+  if call.path == "/tmp/hyprglaze-plugin-data/selftest.json" then wrote = true end
+end
+check(wrote, "selftest writes the snapshot")
+
+-- Auto-start on, one output missing: exactly one start for HDMI-A-1.
+calls.run = {}
+calls.wallpapers = {}
+config_values.auto_start_missing = true
+responses = {
+  { exitCode = 0, stdout = '{"version":1}', stderr = "" },
+  { exitCode = 0, stdout = "1234 hyprglaze --output DP-1", stderr = "" },
+}
+dofile(plugin_dir .. "service.luau")
+local starts = {}
+for _, call in ipairs(calls.run) do
+  if call[1] == "hyprglaze" and call[2] == "--config" and call[4] == "--output" then
+    starts[#starts + 1] = call[5]
+  end
+end
+eq(#starts, 1, "auto-start launches only the missing output")
+eq(starts[1], "HDMI-A-1", "auto-start targets the missing output")
+
+-- And it does not fight the throttle when the instance is still missing.
+calls.run = {}
+responses = { { exitCode = 0, stdout = '{"version":1}', stderr = "" }, { exitCode = 0, stdout = "1234 hyprglaze --output DP-1", stderr = "" } }
+update()
+local starts_again = 0
+for _, call in ipairs(calls.run) do
+  if call[1] == "hyprglaze" and call[2] == "--config" and call[4] == "--output" then starts_again = starts_again + 1 end
+end
+eq(starts_again, 0, "auto-start respects the 10s throttle")
+
+print(tostring(checks) .. " checks, " .. tostring(failures) .. " failures")
+if failures > 0 then os.exit(1) end
