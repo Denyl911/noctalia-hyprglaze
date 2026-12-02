@@ -102,6 +102,9 @@ local function stage(key, value)
   else
     staged[key] = value
   end
+  if key == "shader" and type(value) == "string" and value ~= "" then
+    shaders.remember(shaders.dirname(value))
+  end
   render()
 end
 
@@ -181,6 +184,8 @@ end
 local function refresh()
   state.page = 0
   state.confirm_stop = nil
+  previews.cancel()
+  state.preview = {}
   state.effects, state.themes, state.shaders = nil, nil, nil
   state.effects_error, state.themes_error, state.shaders_error = nil, nil, nil
   noctalia.state.set("refresh_tick", noctalia.nowMs())
@@ -503,9 +508,11 @@ local function shader_entries(out)
     { name = tr("panel.bundled_demo"), file = "" },
   }
   local seen = { [""] = true }
+  local seen_names = { [tr("panel.bundled_demo")] = true }
   for _, item in ipairs(state.shaders or {}) do
-    if not seen[item.file] then
+    if not seen[item.file] and not seen_names[item.name] then
       seen[item.file] = true
+      seen_names[item.name] = true
       entries[#entries + 1] = item
     end
   end
@@ -590,7 +597,7 @@ local function shadertoy_content(out)
         text = tr("panel.shader_now") .. ": " .. tostring(resolved),
         fontSize = 11,
         color = "on_surface_variant",
-        maxWidth = advanced and 380 or 700,
+        maxWidth = advanced and 300 or 560,
         maxLines = 1,
       }),
       ui.spacer({ flexGrow = 1 }),
@@ -642,7 +649,9 @@ local function shadertoy_content(out)
   end
 
   if not advanced then
-    return ui.column({ gap = 6, width = 976 }, left)
+    -- 960, not the full 976 inner width: the row's hover/focus ring on the
+    -- right-hand button must not paint past the panel surface.
+    return ui.column({ gap = 6, width = 960, clip = true }, left)
   end
 
   local channels = {
@@ -690,8 +699,8 @@ local function shadertoy_content(out)
     maxLines = 3,
   })
 
-  return ui.row({ gap = 12, align = "start" }, {
-    ui.column({ gap = 6, width = 610 }, left),
+  return ui.row({ gap = 12, align = "start", clip = true }, {
+    ui.column({ gap = 6, width = 610, clip = true }, left),
     ui.column({ gap = 8, flexGrow = 1 }, channels),
   })
 end

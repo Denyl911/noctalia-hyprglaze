@@ -16,7 +16,24 @@ function M.effects_from(value)
     end
   end
   if #list == 0 then return nil, "no effects in inventory" end
-  return list
+
+  -- Presentation order: the shadertoy host first (it is the wallpaper path
+  -- people reach for), ai-buddy last; everything else keeps registry order.
+  local ordered = {}
+  local rest = {}
+  local ai = nil
+  for _, item in ipairs(list) do
+    if item.name == "shadertoy" then
+      ordered[#ordered + 1] = item
+    elseif item.name == "ai-buddy" then
+      ai = item
+    else
+      rest[#rest + 1] = item
+    end
+  end
+  for _, item in ipairs(rest) do ordered[#ordered + 1] = item end
+  if ai then ordered[#ordered + 1] = ai end
+  return ordered
 end
 
 function M.themes_from(value)

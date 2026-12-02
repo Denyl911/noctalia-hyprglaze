@@ -63,14 +63,20 @@ function M.argv(job, path)
     argv[#argv + 1] = "--shader"
     argv[#argv + 1] = job.shader
   end
-  -- Lower CPU priority for the effect simulations; GPU work is still brief
-  -- (low resolution + few frames) and the cooldown spaces jobs out.
+  -- Lower CPU priority and bound every render: a pathological user shader
+  -- must not wedge the queue (a hung job means later thumbnails never load).
+  local wrapped = argv
   if noctalia.commandExists("nice") then
-    local wrapped = { "nice", "-n", "10" }
-    for _, value in ipairs(argv) do wrapped[#wrapped + 1] = value end
-    return wrapped
+    local nice_argv = { "nice", "-n", "10" }
+    for _, value in ipairs(wrapped) do nice_argv[#nice_argv + 1] = value end
+    wrapped = nice_argv
   end
-  return argv
+  if noctalia.commandExists("timeout") then
+    local timeout_argv = { "timeout", "10" }
+    for _, value in ipairs(wrapped) do timeout_argv[#timeout_argv + 1] = value end
+    wrapped = timeout_argv
+  end
+  return wrapped
 end
 
 --- Cached result for a key: the PNG path, `false` for a flat/blank render,

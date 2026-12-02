@@ -301,12 +301,17 @@ local inventory = load("inventory")
 local effects = inventory.effects_from({
   { name = "fire", default_shader = "shaders/fire.frag" },
   { name = "shadertoy", default_shader = "shaders/shadertoy/default.frag" },
+  { name = "ai-buddy" },
+  { name = "particles" },
   { name = "" },
   { default_shader = "x" },
 })
-eq(#effects, 2, "inventory keeps named effects")
-eq(effects[1].name, "fire", "inventory effect name")
-eq(effects[1].default_shader, "shaders/fire.frag", "inventory default shader")
+eq(#effects, 4, "inventory keeps named effects")
+eq(effects[1].name, "shadertoy", "inventory puts shadertoy first")
+eq(effects[2].name, "fire", "inventory keeps registry order after shadertoy")
+eq(effects[3].name, "particles", "inventory keeps registry order")
+eq(effects[4].name, "ai-buddy", "inventory puts ai-buddy last")
+eq(effects[2].default_shader, "shaders/fire.frag", "inventory default shader")
 local empty, empty_err = inventory.effects_from({})
 eq(empty, nil, "inventory rejects empty effects")
 check(type(empty_err) == "string", "inventory explains empty effects")
@@ -483,10 +488,17 @@ eq(third, nil, "previews cancel drops queued jobs")
 
 -- nice lowers the process priority when available.
 exists.nice = true
+exists.timeout = false
 local nice_argv = previews.argv({ config_path = "/c", effect = "fire" }, "/p.png")
 eq(nice_argv[1], "nice", "previews wraps in nice when available")
 eq(nice_argv[4], "hyprglaze", "previews keeps hyprglaze after nice")
+exists.timeout = true
+local bounded = previews.argv({ config_path = "/c", effect = "fire" }, "/p.png")
+eq(bounded[1], "timeout", "previews bound the render with timeout")
+eq(bounded[2], "10", "previews timeout is 10s")
+eq(bounded[3], "nice", "previews keep nice inside the timeout")
 exists.nice = false
+exists.timeout = false
 _G.SIDECAR = nil
 _G.NOW = nil
 
@@ -529,6 +541,19 @@ eq(written.content, "Other," .. nt.NAME, "live theme merge keeps other entries a
 eq(calls.renames[#calls.renames].to, theme_path, "live theme renames into place")
 _G.DECODE_OVERRIDE = nil
 files[theme_path] = nil
+
+------------------------------------------------------------------- history --
+local hist_path = "/tmp/hyprglaze-plugin-data/shader_dirs.json"
+files[hist_path] = '["/a"]'
+_G.DECODE_OVERRIDE = { "/a" }
+local hist = shaders.load_history()
+eq(#hist, 1, "shader history loads")
+eq(hist[1], "/a", "shader history keeps the path")
+calls.writes = {}
+shaders.remember("/a")
+eq(#calls.writes, 0, "shader history does not rewrite a known dir")
+_G.DECODE_OVERRIDE = nil
+files[hist_path] = nil
 
 -------------------------------------------------------------------- service --
 -- Two responses per refresh: the dump, then pgrep.

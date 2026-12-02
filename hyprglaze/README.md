@@ -27,6 +27,13 @@ design and contract live in
   frames each; one job runs at a time with a 400 ms pause, the queue is capped
   at 8, and queued work is dropped when the picker closes or changes page/tab.
   `generate_previews = false` disables generation entirely on slow machines.
+  Each render is bounded by `timeout` and lowered with `nice`; Refresh drops
+  failed states so they retry.
+- Shader sources come from `shader_dirs`, the current shader's directory and a
+  persistent history of every directory that produced shaders (up to 8), so
+  switching between libraries does not hide the other one. Duplicate names
+  across libraries are listed once, and `shadertoy` sorts first while
+  `ai-buddy` sorts last in the effect picker.
 - “Noctalia (live)” in the theme picker is generated from the shell palette;
   the service rewrites it when the palette changes and nudges the outputs that
   use it, so the wallpaper follows the shell theme.
