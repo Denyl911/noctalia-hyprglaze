@@ -84,5 +84,10 @@
   "panel.live_theme": "live",
   "panel.theme_write_failed": "Could not write the live theme",
   "settings.follow_noctalia_theme.label": "Follow Noctalia theme",
-  "settings.follow_noctalia_theme.description": "Keep the “Noctalia (live)” wallpaper theme in sync with the shell palette."
+  "settings.follow_noctalia_theme.description": "Keep the “Noctalia (live)” wallpaper theme in sync with the shell palette.",
+  "panel.show_channels": "Channels & audio",
+  "panel.hide_channels": "Hide channels",
+  "preview.disabled": "previews off",
+  "settings.generate_previews.label": "Generate previews",
+  "settings.generate_previews.description": "Render thumbnails for effects and shaders (a few low-resolution frames each, spaced out). Turn off on slow machines."
 }

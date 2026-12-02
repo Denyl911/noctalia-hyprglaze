@@ -23,7 +23,10 @@ design and contract live in
 - Effect and Shadertoy cards carry real thumbnails rendered headlessly by
   `hyprglaze --preview` (cached in the plugin data dir, generated for the
   visible page only). A flat render is detected from the sidecar and shown as
-  “no preview” instead of a blank card.
+  “no preview” instead of a blank card. Thumbnails are 320×180 with a few
+  frames each; one job runs at a time with a 400 ms pause, the queue is capped
+  at 8, and queued work is dropped when the picker closes or changes page/tab.
+  `generate_previews = false` disables generation entirely on slow machines.
 - “Noctalia (live)” in the theme picker is generated from the shell palette;
   the service rewrites it when the palette changes and nudges the outputs that
   use it, so the wallpaper follows the shell theme.

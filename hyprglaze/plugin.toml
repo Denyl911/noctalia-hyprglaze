@@ -48,6 +48,13 @@ max = 10000
 step = 500
 
 [[setting]]
+key = "generate_previews"
+type = "bool"
+label_key = "settings.generate_previews.label"
+description_key = "settings.generate_previews.description"
+default = true
+
+[[setting]]
 key = "follow_noctalia_theme"
 type = "bool"
 label_key = "settings.follow_noctalia_theme.label"

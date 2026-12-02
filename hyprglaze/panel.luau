@@ -19,7 +19,6 @@ local opened = false
 
 local EFFECT_PAGE = 6
 local THEME_PAGE = 8
-local SHADER_PAGE = 4
 
 local state = {
   output = nil,
@@ -34,6 +33,7 @@ local state = {
   shaders = nil,
   shaders_error = nil,
   preview = {},
+  advanced_shader = false,
   busy = false,
   action_busy = false,
   confirm_stop = nil,
@@ -125,6 +125,11 @@ local function ensure_live_theme()
 end
 
 local function ensure_preview(job)
+  if noctalia.getConfig("generate_previews") == false then
+    if state.preview[job.key] == nil then state.preview[job.key] = "off" end
+    return
+  end
+  if not opened then return end
   local cached = previews.result_for(job.key)
   if cached ~= nil then
     if state.preview[job.key] == nil then state.preview[job.key] = cached end
@@ -188,6 +193,7 @@ local function apply_changes()
   local out = ensure_output()
   if not out or state.busy then return end
   local changes = pending_mod.changes(out, state.pending[out.name])
+  changes = apply.with_effect_shader_reset(changes, desired(out, "effect"))
   if #changes == 0 then return end
   for _, change in ipairs(changes) do
     if change.key == "theme" and change.value == noctalia_theme.NAME then
@@ -370,6 +376,8 @@ local function card_media(key, width, height)
   local text = tr("preview.rendering")
   if preview == false then
     glyph, text = "photo-off", tr("preview.unavailable")
+  elseif preview == "off" then
+    glyph, text = "photo-off", tr("preview.disabled")
   end
   return ui.column({
     width = width,
@@ -414,7 +422,7 @@ local function effect_grid(out, items)
     for i = index, math.min(index + 2, #items) do
       local effect = items[i]
       local key = previews.effect_key(effect.name, theme)
-      ensure_preview({ key = key, effect = effect.name, theme = theme, size = "480x270", frames = 300 })
+      ensure_preview({ key = key, effect = effect.name, theme = theme, size = "320x180", frames = 40 })
       cells[#cells + 1] = preview_card(
         card_media(key, 290, 163),
         selected == effect.name,
@@ -484,7 +492,7 @@ local function theme_entries()
     },
   }
   for _, theme in ipairs(state.themes or {}) do
-    list[#list + 1] = theme
+    if theme.name ~= noctalia_theme.NAME then list[#list + 1] = theme end
   end
   return list
 end
@@ -494,26 +502,34 @@ local function shader_entries(out)
   local entries = {
     { name = tr("panel.bundled_demo"), file = "" },
   }
-  if current ~= "" then
-    entries[#entries + 1] = { name = tr("panel.current_shader"), file = current }
-  end
+  local seen = { [""] = true }
   for _, item in ipairs(state.shaders or {}) do
-    if item.file ~= current then entries[#entries + 1] = item end
+    if not seen[item.file] then
+      seen[item.file] = true
+      entries[#entries + 1] = item
+    end
+  end
+  if current ~= "" and not seen[current] then
+    seen[current] = true
+    entries[#entries + 1] = {
+      name = string.match(current, "([^/]+)%.frag$") or current,
+      file = current,
+    }
   end
   return entries
 end
 
-local function shader_grid(out, items)
+local function shader_grid(out, items, cols)
   local theme = preview_theme(out)
   local current = desired(out, "shader") or ""
   local rows = {}
   local index = 1
   while index <= #items do
     local cells = {}
-    for i = index, math.min(index + 1, #items) do
+    for i = index, math.min(index + cols - 1, #items) do
       local item = items[i]
       local key = previews.shader_key(item.file ~= "" and item.file or "bundled", theme)
-      ensure_preview({ key = key, effect = "shadertoy", shader = item.file, theme = theme, size = "400x225", frames = 240 })
+      ensure_preview({ key = key, effect = "shadertoy", shader = item.file, theme = theme, size = "320x180", frames = 24 })
       cells[#cells + 1] = preview_card(
         card_media(key, 275, 155),
         current == item.file,
@@ -527,7 +543,7 @@ local function shader_grid(out, items)
       )
     end
     rows[#rows + 1] = ui.row({ gap = 10, align = "start" }, cells)
-    index = index + 2
+    index = index + cols
   end
   return rows
 end
@@ -550,30 +566,48 @@ local function audio_value(out)
 end
 
 local function shadertoy_content(out)
+  local advanced = state.advanced_shader == true
+  local per_page = advanced and 4 or 6
+  local cols = advanced and 2 or 3
   local current = desired(out, "shader") or ""
   local resolved = out.shader_resolved or current
+
   local entries = {}
   for _, item in ipairs(shader_entries(out)) do
     if matches(item.name) or matches(item.file) then entries[#entries + 1] = item end
   end
   local total = #entries
-  local pages = math.max(1, math.ceil(total / SHADER_PAGE))
+  local pages = math.max(1, math.ceil(total / per_page))
   if state.page > pages - 1 then state.page = pages - 1 end
-  local first = state.page * SHADER_PAGE + 1
-  local last = math.min(total, first + SHADER_PAGE - 1)
+  local first = state.page * per_page + 1
+  local last = math.min(total, first + per_page - 1)
   local page_items = {}
   for index = first, last do page_items[#page_items + 1] = entries[index] end
 
   local left = {
-    ui.label({
-      text = tr("panel.shader_now") .. ": " .. tostring(resolved),
-      fontSize = 11,
-      color = "on_surface_variant",
-      maxWidth = 590,
-      maxLines = 1,
+    ui.row({ gap = 8, align = "center" }, {
+      ui.label({
+        text = tr("panel.shader_now") .. ": " .. tostring(resolved),
+        fontSize = 11,
+        color = "on_surface_variant",
+        maxWidth = advanced and 380 or 700,
+        maxLines = 1,
+      }),
+      ui.spacer({ flexGrow = 1 }),
+      ui.button({
+        text = advanced and tr("panel.hide_channels") or tr("panel.show_channels"),
+        variant = advanced and "secondary" or "ghost",
+        controlSize = "sm",
+        onClick = function()
+          state.advanced_shader = not advanced
+          state.page = 0
+          previews.cancel()
+          render()
+        end,
+      }),
     }),
   }
-  for _, row in ipairs(shader_grid(out, page_items)) do left[#left + 1] = row end
+  for _, row in ipairs(shader_grid(out, page_items, cols)) do left[#left + 1] = row end
   if total == 0 then
     left[#left + 1] = ui.label({ text = tr("panel.no_matches"), color = "on_surface_variant" })
   else
@@ -605,6 +639,10 @@ local function shadertoy_content(out)
     left[#left + 1] = ui.label({ text = tr("panel.shaders_error") .. ": " .. state.shaders_error, color = "error", fontSize = 11 })
   elseif not state.shaders then
     left[#left + 1] = ui.label({ text = tr("panel.loading"), color = "on_surface_variant", fontSize = 11 })
+  end
+
+  if not advanced then
+    return ui.column({ gap = 6, width = 976 }, left)
   end
 
   local channels = {
@@ -657,7 +695,6 @@ local function shadertoy_content(out)
     ui.column({ gap = 8, flexGrow = 1 }, channels),
   })
 end
-
 local function tab_button(id, label)
   local active = state.tab == id
   return ui.button({
@@ -670,6 +707,7 @@ local function tab_button(id, label)
       state.query = ""
       state.page = 0
       state.confirm_stop = nil
+      previews.cancel()
       if id == "shadertoy" and not state.shaders and not state.shaders_error then load_shaders() end
       render()
     end,
@@ -698,6 +736,7 @@ local function page_rows(items, page_size, row_builder)
       enabled = state.page > 0,
       onClick = function()
         state.page = state.page - 1
+        previews.cancel()
         render()
       end,
     }),
@@ -709,6 +748,7 @@ local function page_rows(items, page_size, row_builder)
       enabled = state.page < pages - 1,
       onClick = function()
         state.page = state.page + 1
+        previews.cancel()
         render()
       end,
     }),
@@ -762,6 +802,7 @@ function render()
         state.query = ""
         state.page = 0
         state.confirm_stop = nil
+        previews.cancel()
         render()
       end,
     })
@@ -803,6 +844,7 @@ function render()
       onChange = function(value)
         state.query = value
         state.page = 0
+        previews.cancel()
         render()
       end,
     })
@@ -896,6 +938,15 @@ end
 function onClose()
   opened = false
   state.confirm_stop = nil
+  previews.cancel()
+end
+
+-- Panel ticks only run while open and drive one preview job per tick, spaced
+-- by the module's cooldown.
+noctalia.setUpdateInterval(250)
+
+function update()
+  previews.pump()
 end
 
 noctalia.state.watch("hyprglaze", function(value)

@@ -58,7 +58,7 @@ local outputs = {
   { name = "DP-1", width = 2560, height = 1440, focused = true },
   { name = "HDMI-A-1", width = 1920, height = 1080, focused = false },
 }
-local exists = { hyprglaze = true, pgrep = true }
+local exists = { hyprglaze = true, pgrep = true, sleep = true }
 
 local STATUS_FIXTURE = { pid = 1234, ok = false, last_error = "UnexpectedToken", reload_seq = 3 }
 local DUMP_FIXTURE = {
@@ -85,7 +85,7 @@ _G.noctalia = {
   end,
   getConfig = function(key) return config_values[key] end,
   commandExists = function(name) return exists[name] == true end,
-  nowMs = function() return 1000 end,
+  nowMs = function() return _G.NOW or 1000 end,
   setUpdateInterval = function(ms) calls.intervals[#calls.intervals + 1] = ms end,
   outputs = function() return outputs end,
   log = function() end,
@@ -283,6 +283,19 @@ table_eq(argv, {
   "--set", 'shadertoy.channel0="/tmp/a b.png"',
 }, "apply builds one batched argv")
 
+local reset = apply.with_effect_shader_reset({ { key = "effect", value = "fire" } }, "fire")
+eq(#reset, 2, "apply adds a shader reset when leaving shadertoy")
+eq(reset[2].key, "shader", "apply reset key is shader")
+eq(reset[2].value, "", "apply reset clears the override")
+eq(#apply.with_effect_shader_reset({ { key = "effect", value = "shadertoy" } }, "shadertoy"), 1,
+  "apply keeps the shader when the target is shadertoy")
+eq(#apply.with_effect_shader_reset({
+  { key = "effect", value = "fire" },
+  { key = "shader", value = "/x.frag" },
+}, "fire"), 2, "apply respects an explicitly staged shader")
+eq(#apply.with_effect_shader_reset({ { key = "theme", value = "Nord" } }, "fire"), 1,
+  "apply does not touch a theme-only batch")
+
 ------------------------------------------------------------------ inventory --
 local inventory = load("inventory")
 local effects = inventory.effects_from({
@@ -406,8 +419,8 @@ eq(dirs[2], "/abs/sh", "shaders keeps absolute dirs")
 -------------------------------------------------------------------- previews --
 local previews = load("previews")
 eq(previews.slug("a/b:c d"), "a_b_c_d", "previews slug")
-eq(previews.effect_key("fire", "Nord"), "effect:fire@Nord", "previews effect key")
-eq(previews.shader_key("/s/x.frag", "Nord"):sub(1, 19), "shader:/s/x.frag@0#", "previews shader key includes mtime")
+eq(previews.effect_key("fire", "Nord"), "effect2:fire@Nord#v2", "previews effect key (versioned)")
+eq(previews.shader_key("/s/x.frag", "Nord"):sub(1, 20), "shader2:/s/x.frag@0#", "previews shader key includes mtime")
 
 local preview_argv = previews.argv({
   config_path = "/cfg.toml", effect = "fire", theme = "Nord", size = "480x270", frames = 300,
@@ -442,7 +455,40 @@ previews.request({
 })
 eq(done_key, "job", "previews runs the queued job")
 eq(done_value, job_path, "previews reports the cached path")
+
+-- Cooldown: a second job waits for the panel tick after the pause.
+local second = nil
+local second_path = previews.path_for("job2")
+files[second_path] = "png"
+files[second_path .. ".json"] = '{"blank":false}'
+previews.request({
+  key = "job2", effect = "fire", theme = "Nord", config_path = "/c",
+  on_done = function(key, value) second = value end,
+})
+eq(second, nil, "previews respect the cooldown")
+_G.NOW = 2000
+previews.pump()
+eq(second, second_path, "previews resume on the next pump after the cooldown")
+
+-- Cancel drops queued work (the running job already finished here).
+local third = nil
+previews.request({
+  key = "job3", effect = "fire", theme = "Nord", config_path = "/c",
+  on_done = function(_, value) third = value end,
+})
+previews.cancel()
+_G.NOW = 4000
+previews.pump()
+eq(third, nil, "previews cancel drops queued jobs")
+
+-- nice lowers the process priority when available.
+exists.nice = true
+local nice_argv = previews.argv({ config_path = "/c", effect = "fire" }, "/p.png")
+eq(nice_argv[1], "nice", "previews wraps in nice when available")
+eq(nice_argv[4], "hyprglaze", "previews keeps hyprglaze after nice")
+exists.nice = false
 _G.SIDECAR = nil
+_G.NOW = nil
 
 ------------------------------------------------------------- noctalia theme --
 local nt = load("noctalia_theme")

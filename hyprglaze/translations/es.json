@@ -84,5 +84,10 @@
   "panel.live_theme": "en vivo",
   "panel.theme_write_failed": "No se pudo escribir el tema en vivo",
   "settings.follow_noctalia_theme.label": "Seguir el tema de Noctalia",
-  "settings.follow_noctalia_theme.description": "Mantiene el tema “Noctalia (live)” sincronizado con la paleta del shell."
+  "settings.follow_noctalia_theme.description": "Mantiene el tema “Noctalia (live)” sincronizado con la paleta del shell.",
+  "panel.show_channels": "Canales y audio",
+  "panel.hide_channels": "Ocultar canales",
+  "preview.disabled": "previews desactivados",
+  "settings.generate_previews.label": "Generar previews",
+  "settings.generate_previews.description": "Renderiza miniaturas de efectos y shaders (pocos frames a baja resolución, espaciados). Desactívalo en equipos lentos."
 }

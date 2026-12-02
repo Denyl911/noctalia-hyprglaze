@@ -8,6 +8,16 @@ local M = {}
 
 local queue = {}
 local running = false
+local last_done = 0
+
+-- Bumping VERSION invalidates every cached thumbnail when the render recipe
+-- (size/frames) changes.
+local VERSION = 2
+-- A thumbnail is cheap on its own; back-to-back jobs are what pegged the GPU
+-- and CPU while browsing. One job per tick, with a pause, keeps the shell and
+-- the wallpaper smooth.
+local COOLDOWN_MS = 400
+local MAX_QUEUE = 8
 
 function M.slug(text)
   return (tostring(text):gsub("[^%w%._%-]", "_"))
@@ -22,13 +32,13 @@ function M.data_dir()
 end
 
 function M.effect_key(name, theme)
-  return "effect:" .. tostring(name) .. "@" .. tostring(theme or "")
+  return "effect2:" .. tostring(name) .. "@" .. tostring(theme or "") .. "#v" .. VERSION
 end
 
 function M.shader_key(path, theme)
   local info = noctalia.fileInfo(path)
   local mtime = info and info.mtime or 0
-  return "shader:" .. tostring(path) .. "@" .. tostring(mtime) .. "#" .. tostring(theme or "")
+  return "shader2:" .. tostring(path) .. "@" .. tostring(mtime) .. "#" .. tostring(theme or "") .. "#v" .. VERSION
 end
 
 function M.path_for(key)
@@ -53,6 +63,13 @@ function M.argv(job, path)
     argv[#argv + 1] = "--shader"
     argv[#argv + 1] = job.shader
   end
+  -- Lower CPU priority for the effect simulations; GPU work is still brief
+  -- (low resolution + few frames) and the cooldown spaces jobs out.
+  if noctalia.commandExists("nice") then
+    local wrapped = { "nice", "-n", "10" }
+    for _, value in ipairs(argv) do wrapped[#wrapped + 1] = value end
+    return wrapped
+  end
   return argv
 end
 
@@ -70,8 +87,24 @@ function M.result_for(key)
   return path
 end
 
-local function pump()
+local function schedule_next()
+  if #queue == 0 then return end
+  -- Cooldown without depending on a panel tick (a panel does not necessarily
+  -- run update() while open): a tiny sleep process spaces the jobs out and
+  -- keeps the GPU idle between thumbnails.
+  if noctalia.commandExists("sleep") then
+    noctalia.runAsync({ "sleep", tostring(COOLDOWN_MS / 1000) }, function()
+      M.pump()
+    end)
+  else
+    last_done = 0
+    M.pump()
+  end
+end
+
+function M.pump()
   if running then return end
+  if noctalia.nowMs() - last_done < COOLDOWN_MS then return end
   local job = table.remove(queue, 1)
   if not job then return end
   local path = M.path_for(job.key)
@@ -82,6 +115,7 @@ local function pump()
   running = true
   local accepted = noctalia.runAsync(M.argv(job, path), function(result)
     running = false
+    last_done = noctalia.nowMs()
     if result and result.exitCode == 0 then
       local value = M.result_for(job.key)
       job.on_done(job.key, value, value and nil or "blank")
@@ -89,18 +123,26 @@ local function pump()
       local err = result and result.stderr or "preview failed"
       job.on_done(job.key, false, tostring(err):gsub("%s+$", ""))
     end
-    pump()
+    schedule_next()
   end)
   if not accepted then
     running = false
+    last_done = noctalia.nowMs()
     job.on_done(job.key, false, "could not start hyprglaze")
-    pump()
+    schedule_next()
   end
 end
 
 function M.request(job)
+  if #queue >= MAX_QUEUE then return end
   queue[#queue + 1] = job
-  pump()
+  M.pump()
+end
+
+--- Drop queued work (the running job finishes); used when the panel closes or
+--- switches page/tab.
+function M.cancel()
+  queue = {}
 end
 
 function M.busy()
