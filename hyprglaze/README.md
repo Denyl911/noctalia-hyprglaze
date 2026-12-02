@@ -4,10 +4,10 @@ Effect, theme and Shadertoy control for the
 [hyprglaze](https://github.com/Denyl911/hyprglaze) wallpaper daemon, in a
 Noctalia panel, bar widget and control-center shortcut.
 
-Status: M6 — effect, theme and Shadertoy pickers per output (shader file,
-`channel0..3`, audio) with a staged, atomic Apply (`hyprglaze --set`, one
-write, hot-reloaded by the daemon). The shell-side actions (start/stop
-instances) and the launcher entry land in M7. The design and contract live in
+Status: M7 — effect, theme and Shadertoy pickers per output with a staged,
+atomic Apply; per-output instance actions (start, two-click stop with an exact
+`--output` pattern); health in the panel, widget and launcher. M8 (E2E,
+catalog, store submission) remains. The design and contract live in
 [`docs/noctalia-integration.md`](https://github.com/Denyl911/hyprglaze/blob/master/docs/noctalia-integration.md).
 
 ## What it does
@@ -30,6 +30,23 @@ instances) and the launcher entry land in M7. The design and contract live in
 - Shadertoy tab: picks a `.frag` from `shader_dirs` plus the current shader's
   own directory (zero-config sibling discovery), with per-output
   `channel0..3` image paths and the `audio` iChannel0 toggle.
+
+## Instance actions
+
+The panel's **Instance** tab shows the pid, reload counter and status-file
+health for the selected output. **Start** launches
+`hyprglaze --config … --output <name>` (fire-and-forget; the service reports
+when it appears). **Stop** takes two clicks — the first arms it for five
+seconds — and kills by the anchored `--output <name>( |$)` pattern, so `DP-1`
+never matches `DP-10`. Instances launched without `--output` are never
+addressed.
+
+## Launcher
+
+Type `hg` in the launcher: the top level offers **Open panel** and **Refresh**,
+typing filters effects (`hg fire`) and `hg theme <name>` filters themes;
+selecting one applies it to the focused output through the same atomic
+`--set` contract.
 
 ## Requirements
 

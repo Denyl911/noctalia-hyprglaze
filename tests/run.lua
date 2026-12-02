@@ -336,6 +336,29 @@ eq(#param_changes, 2, "pending emits only changed params")
 eq(param_changes[1].key, "shadertoy.audio", "pending orders params by key")
 eq(param_changes[2].key, "shadertoy.channel1", "pending emits channel change")
 
+--------------------------------------------------------------------- actions --
+local actions = load("actions")
+table_eq(actions.start_argv("/cfg.toml", "DP-1"), {
+  "hyprglaze", "--config", "/cfg.toml", "--output", "DP-1",
+}, "actions start argv")
+table_eq(actions.stop_argv("hyprglaze .*--output DP-1( |$)"), {
+  "pkill", "-f", "hyprglaze .*--output DP-1( |$)",
+}, "actions stop argv")
+check(actions.can_start(true, nil), "actions can start when installed and stopped")
+check(not actions.can_start(false, nil), "actions cannot start when not installed")
+check(not actions.can_start(true, { pid = 1 }), "actions cannot start over a running instance")
+check(actions.can_stop({ pid = 1 }, true), "actions can stop a running instance")
+check(not actions.can_stop(nil, true), "actions cannot stop nothing")
+check(not actions.can_stop({ pid = 1 }, false), "actions need pkill")
+
+local health = load("health")
+eq(health.glyph("ok"), "circle-check", "health ok glyph")
+eq(health.glyph("error"), "alert-triangle", "health error glyph")
+eq(health.glyph("stale"), "clock-exclamation", "health stale glyph")
+eq(health.color("ok"), "primary", "health ok color")
+eq(health.color("config-error"), "error", "health config-error color")
+eq(health.color("stopped"), "on_surface_variant", "health stopped color")
+
 --------------------------------------------------------------------- shaders --
 local shaders = load("shaders")
 check(shaders.is_frag("Auroras.frag"), "shaders accepts .frag")

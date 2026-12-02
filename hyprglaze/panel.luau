@@ -4,8 +4,11 @@
 -- `hyprglaze --set` call. The snapshot comes from the service; picks are staged
 -- locally until Apply, so a slow daemon never swallows a keystroke.
 
+local actions = require("./lib/actions.luau")
 local apply = require("./lib/apply.luau")
 local config = require("./lib/config.luau")
+local health_mod = require("./lib/health.luau")
+local instances = require("./lib/instances.luau")
 local inventory = require("./lib/inventory.luau")
 local pending_mod = require("./lib/pending.luau")
 local shaders = require("./lib/shaders.luau")
@@ -28,6 +31,8 @@ local state = {
   shaders = nil,
   shaders_error = nil,
   busy = false,
+  action_busy = false,
+  confirm_stop = nil,
   message = nil,
   message_error = false,
 }
@@ -130,6 +135,7 @@ end
 
 local function refresh()
   state.page = 0
+  state.confirm_stop = nil
   state.effects, state.themes, state.shaders = nil, nil, nil
   state.effects_error, state.themes_error, state.shaders_error = nil, nil, nil
   noctalia.state.set("refresh_tick", noctalia.nowMs())
@@ -189,16 +195,126 @@ local function swatches(theme)
   return boxes
 end
 
-local function health_glyph(out)
-  if out.health == "ok" then return "circle-check" end
-  if out.health == "error" or out.health == "config-error" then return "alert-triangle" end
-  return "circle"
+local function refresh_soon()
+  noctalia.state.set("refresh_tick", noctalia.nowMs())
 end
 
-local function health_color(out)
-  if out.health == "ok" then return "primary" end
-  if out.health == "error" or out.health == "config-error" then return "error" end
-  return "on_surface_variant"
+local function label_row(key, value, color)
+  return ui.row({ gap = 8, align = "center" }, {
+    ui.label({ text = tr(key), color = "on_surface_variant", width = 110 }),
+    ui.label({ text = tostring(value), color = color or "on_surface" }),
+  })
+end
+
+local STOP_CONFIRM_MS = 5000
+
+local function start_instance(out)
+  if state.action_busy then return end
+  if not actions.can_start(snap and snap.installed, out.instance) then return end
+  state.action_busy = true
+  state.message = tr("instance.starting")
+  state.message_error = false
+  render()
+  -- Fire-and-forget: the daemon runs forever, so a result callback would never
+  -- fire. The service snapshot reports when it shows up.
+  local accepted = noctalia.runAsync(actions.start_argv(config_path(), out.name))
+  state.action_busy = false
+  state.message = accepted and tr("instance.started") or tr("instance.start_failed")
+  state.message_error = not accepted
+  refresh_soon()
+  render()
+end
+
+local function stop_instance(out)
+  if state.action_busy then return end
+  if not actions.can_stop(out.instance, noctalia.commandExists("pkill")) then return end
+
+  local now = noctalia.nowMs()
+  local armed = state.confirm_stop
+  if not (armed and armed.output == out.name and now < armed.until_ms) then
+    state.confirm_stop = { output = out.name, until_ms = now + STOP_CONFIRM_MS }
+    state.message = tr("instance.stop_confirm")
+    state.message_error = false
+    render()
+    return
+  end
+
+  state.confirm_stop = nil
+  state.action_busy = true
+  state.message = tr("instance.stopping")
+  state.message_error = false
+  render()
+
+  local accepted = noctalia.runAsync(actions.stop_argv(instances.kill_pattern(out.name)), function(result)
+    state.action_busy = false
+    if result and result.exitCode == 0 then
+      state.message = tr("instance.stopped")
+      state.message_error = false
+    else
+      local code = result and result.exitCode or "?"
+      state.message = tr("instance.stop_failed") .. " (pkill " .. tostring(code) .. ")"
+      state.message_error = true
+    end
+    refresh_soon()
+    render()
+  end)
+  if not accepted then
+    state.action_busy = false
+    state.message = tr("instance.stop_failed")
+    state.message_error = true
+    render()
+  end
+end
+
+local function instance_content(out)
+  local children = {
+    ui.label({ text = tr("instance.title") .. " · " .. tostring(out.name), fontWeight = "bold" }),
+    label_row("instance.health", out.health, health_mod.color(out.health)),
+  }
+  if out.reload_seq ~= nil then
+    children[#children + 1] = label_row("instance.reloads", out.reload_seq)
+  end
+  if out.last_error then
+    children[#children + 1] = ui.label({ text = tostring(out.last_error), color = "error", maxLines = 2 })
+  end
+  children[#children + 1] = ui.separator({ spacing = 4 })
+  if out.instance then
+    children[#children + 1] = label_row("instance.pid", out.instance.pid)
+    if out.instance.config then
+      children[#children + 1] = label_row("instance.config", out.instance.config)
+    end
+    if out.instance.has_override then
+      children[#children + 1] = ui.label({ text = tr("panel.cli_override"), color = "error", fontSize = 11 })
+    end
+    local armed = state.confirm_stop and state.confirm_stop.output == out.name
+      and noctalia.nowMs() < state.confirm_stop.until_ms
+    children[#children + 1] = ui.button({
+      text = armed and tr("instance.stop_confirm_button") or tr("instance.stop"),
+      variant = "destructive",
+      controlSize = "sm",
+      tooltip = tr("instance.stop_hint"),
+      enabled = actions.can_stop(out.instance, noctalia.commandExists("pkill")) and not state.action_busy,
+      onClick = function()
+        stop_instance(out)
+      end,
+    })
+  else
+    children[#children + 1] = ui.label({ text = tr("panel.no_instance"), color = "on_surface_variant" })
+    children[#children + 1] = ui.button({
+      text = tr("instance.start"),
+      variant = "primary",
+      controlSize = "sm",
+      tooltip = tr("instance.start_hint"),
+      enabled = actions.can_start(snap and snap.installed, out.instance) and not state.action_busy,
+      onClick = function()
+        start_instance(out)
+      end,
+    })
+  end
+  if snap and snap.dump_error then
+    children[#children + 1] = ui.label({ text = tr("panel.dump_error") .. ": " .. tostring(snap.dump_error), color = "error", fontSize = 11 })
+  end
+  return ui.column({ gap = 8 }, children)
 end
 
 local function effect_rows(out, items)
@@ -420,6 +536,7 @@ local function tab_button(id, label)
       state.tab = id
       state.query = ""
       state.page = 0
+      state.confirm_stop = nil
       if id == "shadertoy" and not state.shaders and not state.shaders_error then load_shaders() end
       render()
     end,
@@ -522,13 +639,14 @@ function render()
         state.output = candidate.name
         state.query = ""
         state.page = 0
+        state.confirm_stop = nil
         render()
       end,
     })
     chips[#chips + 1] = ui.glyph({
-      name = health_glyph(candidate),
+      name = health_mod.glyph(candidate.health),
       size = 14,
-      color = health_color(candidate),
+      color = health_mod.color(candidate.health),
     })
   end
   children[#children + 1] = ui.row({ gap = 8, align = "center" }, chips)
@@ -545,27 +663,32 @@ function render()
   local tabs = {
     tab_button("effect", tr("panel.effect")),
     tab_button("theme", tr("panel.theme")),
+    tab_button("instance", tr("panel.instance")),
   }
   if shader_effect then tabs[#tabs + 1] = tab_button("shadertoy", tr("panel.shadertoy")) end
   tabs[#tabs + 1] = ui.spacer({ flexGrow = 1 })
   tabs[#tabs + 1] = ui.label({ text = tostring(snap.config_path or ""), fontSize = 11, color = "on_surface_variant" })
   children[#children + 1] = ui.row({ gap = 8, align = "center" }, tabs)
 
-  children[#children + 1] = ui.input({
-    key = "search",
-    value = state.query,
-    placeholder = state.tab == "effect" and tr("panel.search_effects")
-      or state.tab == "theme" and tr("panel.search_themes")
-      or tr("panel.search_shaders"),
-    controlSize = "sm",
-    onChange = function(value)
-      state.query = value
-      state.page = 0
-      render()
-    end,
-  })
+  if state.tab ~= "instance" then
+    children[#children + 1] = ui.input({
+      key = "search",
+      value = state.query,
+      placeholder = state.tab == "effect" and tr("panel.search_effects")
+        or state.tab == "theme" and tr("panel.search_themes")
+        or tr("panel.search_shaders"),
+      controlSize = "sm",
+      onChange = function(value)
+        state.query = value
+        state.page = 0
+        render()
+      end,
+    })
+  end
 
-  if state.tab == "shadertoy" then
+  if state.tab == "instance" then
+    children[#children + 1] = instance_content(out)
+  elseif state.tab == "shadertoy" then
     children[#children + 1] = shadertoy_content(out)
   else
     local source = state.tab == "effect" and state.effects or state.themes
@@ -631,6 +754,7 @@ end
 
 function onClose()
   opened = false
+  state.confirm_stop = nil
 end
 
 noctalia.state.watch("hyprglaze", function(value)

@@ -1,6 +1,8 @@
 --!nonstrict
 -- Bar widget: the effect running on this bar's output. Click opens the panel.
 
+local health = require("./lib/health.luau")
+
 local snap = noctalia.state.get("hyprglaze")
 
 noctalia.setUpdateInterval(2000)
@@ -42,6 +44,8 @@ local function render()
     return
   end
   barWidget.setText(out.effect or "?")
+  barWidget.setGlyph(health.glyph(out.health))
+  barWidget.setGlyphColor(health.color(out.health))
   barWidget.setTooltip({
     { key = name, value = tostring(out.effect) .. (out.theme and (" · " .. tostring(out.theme)) or "") },
     { key = noctalia.tr("widget.health"), value = tostring(out.health) },

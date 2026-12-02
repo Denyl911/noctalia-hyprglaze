@@ -70,6 +70,13 @@ entry = "widget.luau"
 id = "open"
 entry = "shortcut.luau"
 
+[[launcher_provider]]
+id = "launcher"
+entry = "launcher.luau"
+prefix = "hg"
+glyph = "sparkles"
+include_in_global_search = false
+
 [[service]]
 id = "state"
 entry = "service.luau"
