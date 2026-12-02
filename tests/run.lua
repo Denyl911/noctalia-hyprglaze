@@ -69,8 +69,10 @@ local DUMP_FIXTURE = {
   outputs = {
     ["DP-1"] = {
       effect = "shadertoy",
-      theme = "Nord",
+      shader = "/home/tester/shaders/Auroras.frag",
       shader_resolved = "/home/tester/shaders/Auroras.frag",
+      theme = "Nord",
+      params = { shadertoy = { channel0 = "/home/tester/noise.png", audio = true } },
     },
   },
 }
@@ -219,6 +221,9 @@ eq(built.outputs[1].theme, "Nord", "snapshot resolves per-output theme")
 eq(built.outputs[1].health, "error", "snapshot reports status error")
 eq(built.outputs[1].last_error, "UnexpectedToken", "snapshot exposes last_error")
 eq(built.outputs[1].instance.pid, 1234, "snapshot exposes the instance")
+eq(built.outputs[1].params.shadertoy.channel0, "/home/tester/noise.png", "snapshot exposes per-output params")
+eq(built.outputs[1].shader, "/home/tester/shaders/Auroras.frag", "snapshot exposes the explicit shader")
+eq(built.outputs[1].shader_resolved, "/home/tester/shaders/Auroras.frag", "snapshot exposes the resolved shader")
 eq(built.outputs[2].effect, "particles", "snapshot falls back to the base effect")
 eq(built.outputs[2].health, "stopped", "snapshot stopped without an instance")
 eq(built.updated_ms, 42, "snapshot timestamp")
@@ -297,16 +302,61 @@ noctalia.json.decode = saved_decode
 
 ------------------------------------------------------------------- pending --
 local pending = load("pending")
-local out = { name = "DP-1", effect = "particles", theme = "Nord" }
+local out = { name = "DP-1", effect = "particles", theme = "Nord", shader = "" }
 eq(pending.dirty(out, nil), false, "pending clean without staged values")
 eq(pending.dirty(out, { effect = "particles" }), false, "pending equal value is clean")
 eq(pending.dirty(out, { effect = "fire" }), true, "pending different effect is dirty")
-local changes = pending.changes(out, { effect = "fire", theme = "Nord", shader = "/x" })
+local changes = pending.changes(out, { effect = "fire", theme = "Nord", shader = "" })
 eq(#changes, 1, "pending only emits real differences")
 eq(changes[1].key, "effect", "pending change key")
 eq(changes[1].value, "fire", "pending change value")
 local staged = pending.set(nil, "theme", "Rosé Pine")
 eq(staged.theme, "Rosé Pine", "pending set creates table")
+
+-- Shadertoy parameters are compared against the resolved per-output params and
+-- normalized (absent channel = "", absent audio = false).
+local st_out = {
+  name = "DP-1",
+  effect = "shadertoy",
+  theme = "Nord",
+  shader = "/home/tester/shaders/Auroras.frag",
+  params = { shadertoy = { channel0 = "/home/tester/noise.png", audio = true } },
+}
+eq(pending.dirty(st_out, { ["shadertoy.channel0"] = "/home/tester/noise.png" }), false, "pending equal channel is clean")
+eq(pending.dirty(st_out, { ["shadertoy.channel0"] = "" }), true, "pending clearing a channel is dirty")
+eq(pending.dirty(st_out, { ["shadertoy.channel4"] = "" }), false, "pending empty unset channel is clean")
+eq(pending.dirty(st_out, { ["shadertoy.audio"] = false }), true, "pending audio off is dirty")
+eq(pending.dirty(st_out, { ["shadertoy.audio"] = true }), false, "pending audio on is clean")
+local param_changes = pending.changes(st_out, {
+  effect = "shadertoy",
+  ["shadertoy.channel1"] = "/img/x.png",
+  ["shadertoy.audio"] = false,
+})
+eq(#param_changes, 2, "pending emits only changed params")
+eq(param_changes[1].key, "shadertoy.audio", "pending orders params by key")
+eq(param_changes[2].key, "shadertoy.channel1", "pending emits channel change")
+
+--------------------------------------------------------------------- shaders --
+local shaders = load("shaders")
+check(shaders.is_frag("Auroras.frag"), "shaders accepts .frag")
+check(not shaders.is_frag("Auroras.glsl"), "shaders rejects other extensions")
+check(not shaders.is_frag(".frag"), "shaders rejects bare extension")
+eq(shaders.display("Auroras.frag"), "Auroras", "shaders display name")
+eq(shaders.dirname("/a/b/c.frag"), "/a/b", "shaders dirname")
+eq(shaders.dirname("c.frag"), nil, "shaders dirname without directory")
+
+local listing = shaders.from_listing("/sh", { "Auroras.frag", "notes.txt", ".hidden.frag", "B.frag" })
+eq(#listing, 2, "shaders lists only visible .frag files")
+eq(listing[1].file, "/sh/Auroras.frag", "shaders joins the path")
+eq(listing[2].name, "B", "shaders strips the extension")
+
+local dirs = shaders.parse_dirs({ "~/shaders", "", "/abs/sh" }, function(path)
+  if path:sub(1, 2) == "~/" then return "/home/tester" .. path:sub(2) end
+  return path
+end)
+eq(#dirs, 2, "shaders parse_dirs drops empty entries")
+eq(dirs[1], "/home/tester/shaders", "shaders expands ~")
+eq(dirs[2], "/abs/sh", "shaders keeps absolute dirs")
 
 -------------------------------------------------------------------- service --
 -- Two responses per refresh: the dump, then pgrep.

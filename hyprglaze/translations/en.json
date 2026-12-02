@@ -38,5 +38,15 @@
   "settings.poll_ms.description": "How often the service reads the daemon state.",
   "settings.notify_on_apply.label": "Notify on apply",
   "settings.notify_on_apply.description": "Show a toast after the panel applies a change.",
-  "panel.no_matches": "No matches"
+  "panel.no_matches": "No matches",
+  "panel.shadertoy": "Shadertoy",
+  "panel.shader_now": "Shader",
+  "panel.bundled_demo": "Default (bundled demo)",
+  "panel.current_shader": "Current shader",
+  "panel.channels": "Channels",
+  "panel.channel_placeholder": "image path — empty means blank",
+  "panel.audio": "Audio on iChannel0",
+  "panel.channels_hint": "Channels and audio are per output: applied under [outputs.\"<name>\".shadertoy].",
+  "panel.shaders_error": "Cannot scan shader directories",
+  "panel.search_shaders": "Search shaders…"
 }

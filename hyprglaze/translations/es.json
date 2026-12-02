@@ -38,5 +38,15 @@
   "settings.poll_ms.description": "Cada cuánto el servicio lee el estado del demonio.",
   "settings.notify_on_apply.label": "Notificar al aplicar",
   "settings.notify_on_apply.description": "Muestra un aviso tras aplicar un cambio desde el panel.",
-  "panel.no_matches": "Sin resultados"
+  "panel.no_matches": "Sin resultados",
+  "panel.shadertoy": "Shadertoy",
+  "panel.shader_now": "Shader",
+  "panel.bundled_demo": "Default (demo incluido)",
+  "panel.current_shader": "Shader actual",
+  "panel.channels": "Canales",
+  "panel.channel_placeholder": "ruta de imagen — vacío = negro",
+  "panel.audio": "Audio en iChannel0",
+  "panel.channels_hint": "Canales y audio son por salida: se aplican en [outputs.\"<name>\".shadertoy].",
+  "panel.shaders_error": "No se pueden escanear los directorios de shaders",
+  "panel.search_shaders": "Buscar shaders…"
 }

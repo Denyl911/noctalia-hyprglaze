@@ -1,16 +1,19 @@
 --!nonstrict
--- Panel (M5): pick the effect and theme per output and apply them through one
--- atomic `hyprglaze --set` call. The snapshot comes from the service; picks are
--- staged locally until Apply, so a slow daemon never swallows a keystroke.
+-- Panel: pick the effect, theme and (for the shadertoy effect) the shader and
+-- its channels per output, then apply them through one atomic
+-- `hyprglaze --set` call. The snapshot comes from the service; picks are staged
+-- locally until Apply, so a slow daemon never swallows a keystroke.
 
 local apply = require("./lib/apply.luau")
 local config = require("./lib/config.luau")
 local inventory = require("./lib/inventory.luau")
 local pending_mod = require("./lib/pending.luau")
+local shaders = require("./lib/shaders.luau")
 
 local snap = noctalia.state.get("hyprglaze")
 local opened = false
 local PAGE_SIZE = 8
+local SHADER_PAGE = 6
 
 local state = {
   output = nil,
@@ -22,6 +25,8 @@ local state = {
   themes = nil,
   effects_error = nil,
   themes_error = nil,
+  shaders = nil,
+  shaders_error = nil,
   busy = false,
   message = nil,
   message_error = false,
@@ -73,7 +78,17 @@ local function stage(key, value)
   local out = ensure_output()
   if not out then return end
   local staged = pending_for(out.name)
-  if value == out[key] then
+  local current
+  if key == "effect" or key == "theme" or key == "shader" then
+    current = out[key]
+  else
+    local field = string.match(key, "^shadertoy%.(.+)$")
+    local group = out.params and out.params.shadertoy
+    current = group and group[field]
+    if current == nil and field == "audio" then current = false end
+    if current == nil then current = "" end
+  end
+  if value == current then
     staged[key] = nil
   else
     staged[key] = value
@@ -99,12 +114,27 @@ local function load_inventories()
   end)
 end
 
+local function load_shaders()
+  state.shaders, state.shaders_error = nil, nil
+  local out = ensure_output()
+  local extra = {}
+  if out and type(out.shader_resolved) == "string" and out.shader_resolved ~= "" then
+    local dir = shaders.dirname(out.shader_resolved)
+    if dir then extra[#extra + 1] = dir end
+  end
+  shaders.scan(extra, function(list, err)
+    state.shaders, state.shaders_error = list, err
+    if opened then render() end
+  end)
+end
+
 local function refresh()
   state.page = 0
-  state.effects, state.themes = nil, nil
-  state.effects_error, state.themes_error = nil, nil
+  state.effects, state.themes, state.shaders = nil, nil, nil
+  state.effects_error, state.themes_error, state.shaders_error = nil, nil, nil
   noctalia.state.set("refresh_tick", noctalia.nowMs())
   load_inventories()
+  if state.tab == "shadertoy" then load_shaders() end
   render()
 end
 
@@ -175,23 +205,23 @@ local function effect_rows(out, items)
   local children = {}
   local staged = desired(out, "effect")
   for _, effect in ipairs(items or {}) do
-      local selected = staged == effect.name
-      children[#children + 1] = ui.row({
-        key = "effect-" .. effect.name,
-        gap = 8,
-        align = "center",
-        padding = 6,
-        radius = 6,
-        fill = selected and "primary/0.2" or "surface_container/0.35",
-        onClick = function()
-          stage("effect", effect.name)
-        end,
-      }, {
-        ui.glyph({ name = selected and "check" or "sparkles", size = 14, color = selected and "primary" or "on_surface_variant" }),
-        ui.label({ text = effect.name }),
-        ui.spacer({ flexGrow = 1 }),
-        ui.label({ text = effect.default_shader or "", fontSize = 11, color = "on_surface_variant" }),
-      })
+    local selected = staged == effect.name
+    children[#children + 1] = ui.row({
+      key = "effect-" .. effect.name,
+      gap = 8,
+      align = "center",
+      padding = 6,
+      radius = 6,
+      fill = selected and "primary/0.2" or "surface_container/0.35",
+      onClick = function()
+        stage("effect", effect.name)
+      end,
+    }, {
+      ui.glyph({ name = selected and "check" or "sparkles", size = 14, color = selected and "primary" or "on_surface_variant" }),
+      ui.label({ text = effect.name }),
+      ui.spacer({ flexGrow = 1 }),
+      ui.label({ text = effect.default_shader or "", fontSize = 11, color = "on_surface_variant" }),
+    })
   end
   return children
 end
@@ -200,26 +230,183 @@ local function theme_rows(out, items)
   local children = {}
   local staged = desired(out, "theme")
   for _, theme in ipairs(items or {}) do
-      local selected = staged == theme.name
-      children[#children + 1] = ui.row({
-        key = "theme-" .. theme.name,
-        gap = 4,
-        align = "center",
-        padding = 6,
-        radius = 6,
-        fill = selected and "primary/0.2" or "surface_container/0.35",
-        onClick = function()
-          stage("theme", theme.name)
-        end,
-      }, {
-        ui.glyph({ name = selected and "check" or "palette", size = 14, color = selected and "primary" or "on_surface_variant" }),
-        ui.row({ gap = 3, align = "center" }, swatches(theme)),
-        ui.label({ text = theme.name }),
-        ui.spacer({ flexGrow = 1 }),
-        ui.label({ text = theme.variant or "", fontSize = 11, color = "on_surface_variant" }),
-      })
+    local selected = staged == theme.name
+    children[#children + 1] = ui.row({
+      key = "theme-" .. theme.name,
+      gap = 4,
+      align = "center",
+      padding = 6,
+      radius = 6,
+      fill = selected and "primary/0.2" or "surface_container/0.35",
+      onClick = function()
+        stage("theme", theme.name)
+      end,
+    }, {
+      ui.glyph({ name = selected and "check" or "palette", size = 14, color = selected and "primary" or "on_surface_variant" }),
+      ui.row({ gap = 3, align = "center" }, swatches(theme)),
+      ui.label({ text = theme.name }),
+      ui.spacer({ flexGrow = 1 }),
+      ui.label({ text = theme.variant or "", fontSize = 11, color = "on_surface_variant" }),
+    })
   end
   return children
+end
+
+local function channel_value(out, index)
+  local key = "shadertoy.channel" .. index
+  local staged = state.pending[out.name]
+  if staged and staged[key] ~= nil then return staged[key] end
+  local group = out.params and out.params.shadertoy
+  return (group and group[key]) or ""
+end
+
+local function audio_value(out)
+  local staged = state.pending[out.name]
+  if staged and staged["shadertoy.audio"] ~= nil then
+    return staged["shadertoy.audio"] == true
+  end
+  local group = out.params and out.params.shadertoy
+  return group and group.audio == true or false
+end
+
+local function shadertoy_content(out)
+  local current = desired(out, "shader") or ""
+  local resolved = out.shader_resolved or current
+
+  local entries = {
+    { name = tr("panel.bundled_demo"), file = "" },
+  }
+  if current ~= "" then
+    entries[#entries + 1] = { name = tr("panel.current_shader"), file = current }
+  end
+  for _, item in ipairs(state.shaders or {}) do
+    if item.file ~= current then entries[#entries + 1] = item end
+  end
+
+  local filtered = {}
+  for _, item in ipairs(entries) do
+    if matches(item.name) or matches(item.file) then filtered[#filtered + 1] = item end
+  end
+  local total = #filtered
+  local pages = math.max(1, math.ceil(total / SHADER_PAGE))
+  if state.page > pages - 1 then state.page = pages - 1 end
+  local first = state.page * SHADER_PAGE + 1
+  local last = math.min(total, first + SHADER_PAGE - 1)
+
+  local list = {}
+  for index = first, last do
+    local item = filtered[index]
+    local selected = item.file == current
+    list[#list + 1] = ui.row({
+      key = "shader-" .. (item.file == "" and "default" or item.file),
+      gap = 6,
+      align = "center",
+      padding = 6,
+      radius = 6,
+      fill = selected and "primary/0.2" or "surface_container/0.35",
+      onClick = function()
+        stage("shader", item.file)
+      end,
+    }, {
+      ui.glyph({ name = selected and "check" or "file-code", size = 14, color = selected and "primary" or "on_surface_variant" }),
+      ui.label({ text = item.name, maxWidth = 380, maxLines = 1 }),
+      ui.spacer({ flexGrow = 1 }),
+      ui.label({ text = item.file == "" and "" or shaders.dirname(item.file) or "", fontSize = 10, color = "on_surface_variant", maxWidth = 150, maxLines = 1 }),
+    })
+  end
+
+  local left = {
+    ui.label({
+      text = tr("panel.shader_now") .. ": " .. tostring(resolved),
+      fontSize = 11,
+      color = "on_surface_variant",
+      maxWidth = 500,
+      maxLines = 1,
+    }),
+  }
+  for _, row in ipairs(list) do left[#left + 1] = row end
+  if total == 0 then
+    left[#left + 1] = ui.label({ text = tr("panel.no_matches"), color = "on_surface_variant" })
+  else
+    left[#left + 1] = ui.row({ gap = 6, align = "center" }, {
+      ui.button({
+        text = "‹",
+        variant = "ghost",
+        controlSize = "sm",
+        enabled = state.page > 0,
+        onClick = function()
+          state.page = state.page - 1
+          render()
+        end,
+      }),
+      ui.label({ text = tostring(first) .. "–" .. tostring(last) .. " / " .. tostring(total), fontSize = 11, color = "on_surface_variant" }),
+      ui.button({
+        text = "›",
+        variant = "ghost",
+        controlSize = "sm",
+        enabled = state.page < pages - 1,
+        onClick = function()
+          state.page = state.page + 1
+          render()
+        end,
+      }),
+    })
+  end
+  if state.shaders_error then
+    left[#left + 1] = ui.label({ text = tr("panel.shaders_error") .. ": " .. state.shaders_error, color = "error", fontSize = 11 })
+  elseif not state.shaders then
+    left[#left + 1] = ui.label({ text = tr("panel.loading"), color = "on_surface_variant", fontSize = 11 })
+  end
+
+  local channels = {
+    ui.label({ text = tr("panel.channels"), fontWeight = "bold" }),
+  }
+  for index = 0, 3 do
+    local key = "shadertoy.channel" .. index
+    local value = channel_value(out, index)
+    channels[#channels + 1] = ui.row({ gap = 6, align = "center" }, {
+      ui.label({ text = "iCh" .. index, width = 32, color = "on_surface_variant", fontSize = 11 }),
+      ui.input({
+        key = "chan" .. index .. "-" .. out.name,
+        value = value,
+        placeholder = tr("panel.channel_placeholder"),
+        controlSize = "sm",
+        flexGrow = 1,
+        onChange = function(text)
+          stage(key, text)
+        end,
+      }),
+      ui.button({
+        text = "×",
+        variant = "ghost",
+        controlSize = "sm",
+        enabled = value ~= "",
+        onClick = function()
+          stage(key, "")
+        end,
+      }),
+    })
+  end
+  channels[#channels + 1] = ui.row({ gap = 8, align = "center" }, {
+    ui.label({ text = tr("panel.audio"), color = "on_surface_variant" }),
+    ui.toggle({
+      checked = audio_value(out),
+      onChange = function(value)
+        stage("shadertoy.audio", value == true or value == "true")
+      end,
+    }),
+  })
+  channels[#channels + 1] = ui.label({
+    text = tr("panel.channels_hint"),
+    fontSize = 11,
+    color = "on_surface_variant",
+    maxLines = 3,
+  })
+
+  return ui.row({ gap = 12, align = "start" }, {
+    ui.column({ gap = 6, width = 500 }, left),
+    ui.column({ gap = 8, flexGrow = 1 }, channels),
+  })
 end
 
 local function tab_button(id, label)
@@ -233,9 +420,65 @@ local function tab_button(id, label)
       state.tab = id
       state.query = ""
       state.page = 0
+      if id == "shadertoy" and not state.shaders and not state.shaders_error then load_shaders() end
       render()
     end,
   })
+end
+
+local function paginated(out, source, inv_error, page_size)
+  local filtered = {}
+  for _, item in ipairs(source) do
+    if matches(item.name) then filtered[#filtered + 1] = item end
+  end
+  local total = #filtered
+  local pages = math.max(1, math.ceil(total / page_size))
+  if state.page > pages - 1 then state.page = pages - 1 end
+  local first = state.page * page_size + 1
+  local last = math.min(total, first + page_size - 1)
+  local page_items = {}
+  for index = first, last do page_items[#page_items + 1] = filtered[index] end
+
+  local children = {}
+  local rows
+  if state.tab == "effect" then
+    rows = effect_rows(out, page_items)
+  else
+    rows = theme_rows(out, page_items)
+  end
+  for _, row in ipairs(rows or {}) do children[#children + 1] = row end
+
+  if total == 0 then
+    children[#children + 1] = ui.label({ text = tr("panel.no_matches"), color = "on_surface_variant" })
+  else
+    children[#children + 1] = ui.row({ gap = 6, align = "center" }, {
+      ui.button({
+        text = "‹",
+        variant = "ghost",
+        controlSize = "sm",
+        enabled = state.page > 0,
+        onClick = function()
+          state.page = state.page - 1
+          render()
+        end,
+      }),
+      ui.label({ text = tostring(first) .. "–" .. tostring(last) .. " / " .. tostring(total), fontSize = 11, color = "on_surface_variant" }),
+      ui.button({
+        text = "›",
+        variant = "ghost",
+        controlSize = "sm",
+        enabled = state.page < pages - 1,
+        onClick = function()
+          state.page = state.page + 1
+          render()
+        end,
+      }),
+    })
+  end
+  if inv_error then
+    children[#children + 1] = ui.label({ text = tr("panel.inventory_error") .. ": " .. inv_error, color = "error", fontSize = 11 })
+  end
+  return children
 end
 
 function render()
@@ -296,17 +539,24 @@ function render()
     return
   end
 
-  children[#children + 1] = ui.row({ gap = 8, align = "center" }, {
+  local shader_effect = desired(out, "effect") == "shadertoy"
+  if state.tab == "shadertoy" and not shader_effect then state.tab = "effect" end
+
+  local tabs = {
     tab_button("effect", tr("panel.effect")),
     tab_button("theme", tr("panel.theme")),
-    ui.spacer({ flexGrow = 1 }),
-    ui.label({ text = tostring(snap.config_path or ""), fontSize = 11, color = "on_surface_variant" }),
-  })
+  }
+  if shader_effect then tabs[#tabs + 1] = tab_button("shadertoy", tr("panel.shadertoy")) end
+  tabs[#tabs + 1] = ui.spacer({ flexGrow = 1 })
+  tabs[#tabs + 1] = ui.label({ text = tostring(snap.config_path or ""), fontSize = 11, color = "on_surface_variant" })
+  children[#children + 1] = ui.row({ gap = 8, align = "center" }, tabs)
 
   children[#children + 1] = ui.input({
     key = "search",
     value = state.query,
-    placeholder = state.tab == "effect" and tr("panel.search_effects") or tr("panel.search_themes"),
+    placeholder = state.tab == "effect" and tr("panel.search_effects")
+      or state.tab == "theme" and tr("panel.search_themes")
+      or tr("panel.search_shaders"),
     controlSize = "sm",
     onChange = function(value)
       state.query = value
@@ -315,60 +565,19 @@ function render()
     end,
   })
 
-  local source = state.tab == "effect" and state.effects or state.themes
-  local inv_error = state.tab == "effect" and state.effects_error or state.themes_error
-  if inv_error then
-    children[#children + 1] = ui.label({ text = tr("panel.inventory_error") .. ": " .. inv_error, color = "error" })
-  elseif not source then
-    children[#children + 1] = ui.label({ text = tr("panel.loading"), color = "on_surface_variant" })
+  if state.tab == "shadertoy" then
+    children[#children + 1] = shadertoy_content(out)
   else
-    local filtered = {}
-    for _, item in ipairs(source) do
-      if matches(item.name) then filtered[#filtered + 1] = item end
-    end
-    local total = #filtered
-    local pages = math.max(1, math.ceil(total / PAGE_SIZE))
-    if state.page > pages - 1 then state.page = pages - 1 end
-    local first = state.page * PAGE_SIZE + 1
-    local last = math.min(total, first + PAGE_SIZE - 1)
-    local page_items = {}
-    for i = first, last do page_items[#page_items + 1] = filtered[i] end
-
-    local rows
-    if state.tab == "effect" then
-      rows = effect_rows(out, page_items)
+    local source = state.tab == "effect" and state.effects or state.themes
+    local inv_error = state.tab == "effect" and state.effects_error or state.themes_error
+    if inv_error then
+      children[#children + 1] = ui.label({ text = tr("panel.inventory_error") .. ": " .. inv_error, color = "error" })
+    elseif not source then
+      children[#children + 1] = ui.label({ text = tr("panel.loading"), color = "on_surface_variant" })
     else
-      rows = theme_rows(out, page_items)
-    end
-    for _, row in ipairs(rows or {}) do children[#children + 1] = row end
-
-    if total == 0 then
-      children[#children + 1] = ui.label({ text = tr("panel.no_matches"), color = "on_surface_variant" })
-    else
-      local pager = {
-        ui.button({
-          text = "‹",
-          variant = "ghost",
-          controlSize = "sm",
-          enabled = state.page > 0,
-          onClick = function()
-            state.page = state.page - 1
-            render()
-          end,
-        }),
-        ui.label({ text = tostring(first) .. "–" .. tostring(last) .. " / " .. tostring(total), fontSize = 11, color = "on_surface_variant" }),
-        ui.button({
-          text = "›",
-          variant = "ghost",
-          controlSize = "sm",
-          enabled = state.page < pages - 1,
-          onClick = function()
-            state.page = state.page + 1
-            render()
-          end,
-        }),
-      }
-      children[#children + 1] = ui.row({ gap = 6, align = "center" }, pager)
+      for _, child in ipairs(paginated(out, source, nil, PAGE_SIZE)) do
+        children[#children + 1] = child
+      end
     end
   end
 
@@ -382,7 +591,7 @@ function render()
       color = dirty and "primary" or "on_surface_variant",
     }),
   }
-  if dirty and staged and staged.effect then
+  if dirty and staged and (staged.effect or staged.theme or staged.shader) then
     footer[#footer + 1] = ui.label({ text = "(" .. tr("panel.staged") .. ")", fontSize = 11, color = "on_surface_variant" })
   end
   footer[#footer + 1] = ui.spacer({ flexGrow = 1 })
@@ -417,6 +626,7 @@ function onOpen(_context)
   ensure_output()
   render()
   if not state.effects and not state.effects_error then load_inventories() end
+  if state.tab == "shadertoy" and not state.shaders and not state.shaders_error then load_shaders() end
 end
 
 function onClose()

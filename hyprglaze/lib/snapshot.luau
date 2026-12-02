@@ -39,8 +39,11 @@ function M.build(opts)
         config = inst.config,
       } or nil,
       effect = resolved and resolved.effect or (dump and dump.effect),
-      shader = resolved and resolved.shader_resolved or (dump and dump.shader_resolved),
+      -- Explicit shader ("" = the effect's default) vs what the daemon loads.
+      shader = resolved and resolved.shader or (dump and dump.shader),
+      shader_resolved = resolved and resolved.shader_resolved or (dump and dump.shader_resolved),
       theme = resolved and resolved.theme or (dump and dump.theme),
+      params = resolved and resolved.params or (dump and dump.params),
       reload_seq = status and status.reload_seq,
       ok = status and status.ok,
       last_error = status and (status.last_error or status["error"]),
