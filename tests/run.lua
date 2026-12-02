@@ -256,8 +256,62 @@ table_eq(argv, {
   "--set", 'shadertoy.channel0="/tmp/a b.png"',
 }, "apply builds one batched argv")
 
+------------------------------------------------------------------ inventory --
+local inventory = load("inventory")
+local effects = inventory.effects_from({
+  { name = "fire", default_shader = "shaders/fire.frag" },
+  { name = "shadertoy", default_shader = "shaders/shadertoy/default.frag" },
+  { name = "" },
+  { default_shader = "x" },
+})
+eq(#effects, 2, "inventory keeps named effects")
+eq(effects[1].name, "fire", "inventory effect name")
+eq(effects[1].default_shader, "shaders/fire.frag", "inventory default shader")
+local empty, empty_err = inventory.effects_from({})
+eq(empty, nil, "inventory rejects empty effects")
+check(type(empty_err) == "string", "inventory explains empty effects")
+
+local themes = inventory.themes_from({
+  { name = "Rosé Pine", variant = "dark", background = "#191724", foreground = "#e0def4", colors = { "#26233a", "#eb6f92" } },
+  { name = "Nord", colors = { "#2e3440" } },
+  { name = 7 },
+})
+eq(#themes, 2, "inventory keeps named themes")
+eq(themes[1].variant, "dark", "inventory theme variant")
+eq(#themes[1].colors, 2, "inventory theme colors")
+eq(themes[2].background, nil, "inventory optional fields")
+eq(#themes[2].colors, 1, "inventory colors count")
+
+-- fetch_* uses argv form and decodes through noctalia.json
+local saved_decode = noctalia.json.decode
+noctalia.json.decode = function() return { { name = "fire" } } end
+local fetched = nil
+inventory.fetch_effects("/cfg.toml", function(list)
+  fetched = list
+end)
+check(fetched ~= nil and fetched[1].name == "fire", "inventory fetch decodes effects")
+table_eq(calls.run[#calls.run], {
+  "hyprglaze", "--config", "/cfg.toml", "--list-effects", "-j",
+}, "inventory uses argv form")
+noctalia.json.decode = saved_decode
+
+------------------------------------------------------------------- pending --
+local pending = load("pending")
+local out = { name = "DP-1", effect = "particles", theme = "Nord" }
+eq(pending.dirty(out, nil), false, "pending clean without staged values")
+eq(pending.dirty(out, { effect = "particles" }), false, "pending equal value is clean")
+eq(pending.dirty(out, { effect = "fire" }), true, "pending different effect is dirty")
+local changes = pending.changes(out, { effect = "fire", theme = "Nord", shader = "/x" })
+eq(#changes, 1, "pending only emits real differences")
+eq(changes[1].key, "effect", "pending change key")
+eq(changes[1].value, "fire", "pending change value")
+local staged = pending.set(nil, "theme", "Rosé Pine")
+eq(staged.theme, "Rosé Pine", "pending set creates table")
+
 -------------------------------------------------------------------- service --
 -- Two responses per refresh: the dump, then pgrep.
+calls.run = {}
+calls.wallpapers = {}
 responses = {
   { exitCode = 0, stdout = '{"version":1}', stderr = "" },
   {

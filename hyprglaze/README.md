@@ -4,8 +4,9 @@ Effect, theme and Shadertoy control for the
 [hyprglaze](https://github.com/Denyl911/hyprglaze) wallpaper daemon, in a
 Noctalia panel, bar widget and control-center shortcut.
 
-Status: M4 (skeleton) — read-only overview plus the data plumbing. The
-effect/theme/Shadertoy pickers and Apply flow land in M5. The design and
+Status: M5 — effect and theme pickers per output with a staged, atomic
+Apply (`hyprglaze --set`, one write, hot-reloaded by the daemon). The
+Shadertoy tab (shader + channels per output) lands in M6. The design and
 contract live in
 [`docs/noctalia-integration.md`](https://github.com/Denyl911/hyprglaze/blob/master/docs/noctalia-integration.md).
 
@@ -23,8 +24,9 @@ contract live in
   two backgrounds do not fight.
 - Optionally starts an instance on connected outputs that have none
   (`auto_start_missing`), throttled to one attempt per output per 10 s.
-- Never rewrites the TOML by hand: applies go through `hyprglaze --set`
-  (atomic, comment-preserving) once M5 wires the pickers.
+- Applies through `hyprglaze --set` only (one atomic, comment-preserving
+  write per Apply); the panel stages picks per output and never rewrites the
+  TOML by hand. Effect and theme pickers are live; the Shadertoy tab follows.
 
 ## Requirements
 
