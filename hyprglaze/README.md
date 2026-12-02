@@ -4,10 +4,10 @@ Effect, theme and Shadertoy control for the
 [hyprglaze](https://github.com/Denyl911/hyprglaze) wallpaper daemon, in a
 Noctalia panel, bar widget and control-center shortcut.
 
-Status: M7 — effect, theme and Shadertoy pickers per output with a staged,
-atomic Apply; per-output instance actions (start, two-click stop with an exact
-`--output` pattern); health in the panel, widget and launcher. M8 (E2E,
-catalog, store submission) remains. The design and contract live in
+Status: complete — effect, theme and Shadertoy pickers per output with a
+staged, atomic Apply; per-output instance actions (start, two-click stop with
+an exact `--output` pattern); health in the panel, widget and launcher; unit
+suite plus a nested-Hyprland e2e. The design and contract live in
 [`docs/noctalia-integration.md`](https://github.com/Denyl911/hyprglaze/blob/master/docs/noctalia-integration.md).
 
 ## What it does
@@ -48,6 +48,18 @@ typing filters effects (`hg fire`) and `hg theme <name>` filters themes;
 selecting one applies it to the focused output through the same atomic
 `--set` contract.
 
+## Testing
+
+```sh
+lua tests/run.lua .     # unit checks for the pure modules and the service
+tests/e2e.sh            # unit + lint + a real daemon in a nested Hyprland
+noctalia plugins lint hyprglaze
+```
+
+`tests/e2e.sh` applies one `--set` batch to a nested daemon, then asserts the
+status file (`effect`, `theme`, `reload_seq == 1`), a single hot reload and
+that `--dump -j` agrees; the nested part is skipped outside Hyprland.
+
 ## Requirements
 
 - hyprglaze (with `--set`, `--dump -j`, `--status-file`), Hyprland with the Lua
@@ -64,8 +76,15 @@ noctalia msg plugins list
 noctalia msg plugins enable Denyl911/hyprglaze
 ```
 
-As a source: add this repository as a `path` or `git` source in
-**Settings → Plugins → Add source**.
+As a source:
+
+```sh
+noctalia msg plugins source add hyprglaze git https://github.com/Denyl911/noctalia-hyprglaze
+noctalia msg plugins enable Denyl911/hyprglaze
+```
+
+or add this repository as a `path` source in **Settings → Plugins → Add
+source** for local development.
 
 Then add the **Hyprglaze** bar widget from the Add-widget picker, add the
 control-center shortcut, and open the panel with:
