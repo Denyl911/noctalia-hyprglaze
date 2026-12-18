@@ -2,6 +2,7 @@
 -- Bar widget: the effect running on this bar's output. Click opens the panel.
 
 local health = require("./lib/health.luau")
+local snapshot_mod = require("./lib/snapshot.luau")
 
 local snap = noctalia.state.get("hyprglaze")
 
@@ -13,14 +14,6 @@ local function output_name()
     if name then return name end
   end
   return noctalia.focusedOutputName()
-end
-
-local function find_output(s, name)
-  if not (s and s.outputs and name) then return nil end
-  for _, out in ipairs(s.outputs) do
-    if out.name == name then return out end
-  end
-  return nil
 end
 
 local function render()
@@ -37,7 +30,7 @@ local function render()
     return
   end
   local name = output_name()
-  local out = find_output(s, name)
+  local out = snapshot_mod.find_output(s.outputs, name)
   if not out then
     barWidget.setText("hyprglaze")
     barWidget.setTooltip("hyprglaze: no output named " .. tostring(name))

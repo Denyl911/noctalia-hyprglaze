@@ -12,21 +12,28 @@ local OVERRIDE_FLAGS = {
   ["--shader"] = true,
 }
 
+local function flag_value(cmd, flag)
+  return string.match(cmd, "%-%-" .. flag .. "%s+(%S+)") or string.match(cmd, "%-%-" .. flag .. "=(%S+)")
+end
+
 function M.parse(text)
   local list = {}
   for line in string.gmatch(text or "", "[^\r\n]+") do
     local pid_s, cmd = string.match(line, "^%s*(%d+)%s+(.+)$")
     -- pgrep -f matches any command line containing "hyprglaze"; keep only
-    -- lines where it is the executable (bare name or an absolute path).
-    if pid_s and (string.find(cmd, "^hyprglaze%s") or string.find(cmd, "[/]hyprglaze%s")) then
+    -- lines where the executable (first token) is hyprglaze. Anchoring to
+    -- the first token keeps e.g. `vim /path/hyprglaze --output DP-1` out.
+    local exe = cmd and string.match(cmd, "^(%S+)")
+    local base = exe and string.match(exe, "([^/]+)$")
+    if pid_s and base == "hyprglaze" then
       local has_override = false
       for flag in string.gmatch(cmd, "%-%-[%w%-]+") do
         if OVERRIDE_FLAGS[flag] then has_override = true end
       end
       list[#list + 1] = {
         pid = tonumber(pid_s),
-        output = string.match(cmd, "%-%-output%s+(%S+)"),
-        config = string.match(cmd, "%-%-config%s+(%S+)"),
+        output = flag_value(cmd, "output"),
+        config = flag_value(cmd, "config"),
         has_override = has_override,
         cmd = cmd,
       }
@@ -43,11 +50,13 @@ function M.by_output(instances)
   return map
 end
 
--- POSIX ERE pattern for one output, anchored on the exact argument: DP-1 must
--- never match DP-10 or DP-11.
+-- POSIX ERE pattern for one output, anchored on the executable at the start
+-- of the command line and on the exact --output argument (= or space form):
+-- DP-1 must never match DP-10 or DP-11, and a random editor mentioning
+-- hyprglaze in an argument must not match either.
 function M.kill_pattern(output)
   local esc = tostring(output):gsub("([%.%*%+%?%(%)%[%]%^%$|\\{}])", "\\%1")
-  return "hyprglaze .*--output " .. esc .. "( |$)"
+  return "^([^ ]*/)?hyprglaze .*--output[= ]" .. esc .. "( |$)"
 end
 
 return M

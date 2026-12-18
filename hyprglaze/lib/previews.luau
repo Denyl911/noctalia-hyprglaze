@@ -23,6 +23,22 @@ function M.slug(text)
   return (tostring(text):gsub("[^%w%._%-]", "_"))
 end
 
+-- Two rolling hashes over the full key. File names use a truncated slug
+-- plus this digest, so long keys stay under filesystem name limits and
+-- keys that differ only past the truncation (or only in punctuation the
+-- slug flattens) still get different files. Small multipliers keep the
+-- arithmetic exact in doubles.
+function M.digest(text)
+  local h1, h2 = 5381, 52711
+  local s = tostring(text)
+  for i = 1, #s do
+    local b = string.byte(s, i)
+    h1 = (h1 * 31 + b) % 4294967296
+    h2 = (h2 * 131 + b + i) % 4294967296
+  end
+  return tostring(h1) .. "-" .. tostring(h2)
+end
+
 function M.data_dir()
   local dir = noctalia.pluginDataDir()
   if not dir then return nil end
@@ -44,7 +60,26 @@ end
 function M.path_for(key)
   local dir = M.data_dir()
   if not dir then return nil end
-  return dir .. "/" .. M.slug(key) .. ".png"
+  return dir .. "/" .. M.slug(key):sub(1, 60) .. "-" .. M.digest(key) .. ".png"
+end
+
+--- Delete cached renders from older recipe versions (their names carry an
+--- old `_v<N>` and no current digest), plus their sidecars. Runs after a
+--- successful render, when the directory is being touched anyway.
+function M.prune_old()
+  if not (noctalia.listDir and noctalia.removeFile) then return end
+  local dir = M.data_dir()
+  if not dir then return end
+  local names = noctalia.listDir(dir)
+  if not names then return end
+  -- Current files end in "-<digest1>-<digest2>.png" (the slug part may be
+  -- truncated before the _v<N> marker on long keys, so key on the digest).
+  for _, name in ipairs(names) do
+    if string.sub(name, -4) == ".png" and not string.find(name, "-%d+%-%d+%.png$") then
+      noctalia.removeFile(dir .. "/" .. name)
+      noctalia.removeFile(dir .. "/" .. name .. ".json")
+    end
+  end
 end
 
 function M.argv(job, path)
@@ -123,6 +158,7 @@ function M.pump()
     running = false
     last_done = noctalia.nowMs()
     if result and result.exitCode == 0 then
+      M.prune_old()
       local value = M.result_for(job.key)
       job.on_done(job.key, value, value and nil or "blank")
     else
@@ -140,15 +176,21 @@ function M.pump()
 end
 
 function M.request(job)
-  if #queue >= MAX_QUEUE then return end
+  if #queue >= MAX_QUEUE then return false end
   queue[#queue + 1] = job
   M.pump()
+  return true
 end
 
 --- Drop queued work (the running job finishes); used when the panel closes or
---- switches page/tab.
+--- switches page/tab. Dropped jobs get an on_done with err "cancelled" so
+--- callers can clear their per-key state instead of waiting forever.
 function M.cancel()
+  local dropped = queue
   queue = {}
+  for _, job in ipairs(dropped) do
+    job.on_done(job.key, nil, "cancelled")
+  end
 end
 
 function M.busy()

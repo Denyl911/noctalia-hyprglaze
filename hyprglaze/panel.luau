@@ -13,6 +13,7 @@ local noctalia_theme = require("./lib/noctalia_theme.luau")
 local pending_mod = require("./lib/pending.luau")
 local previews = require("./lib/previews.luau")
 local shaders = require("./lib/shaders.luau")
+local snapshot_mod = require("./lib/snapshot.luau")
 
 local snap = noctalia.state.get("hyprglaze")
 local opened = false
@@ -45,17 +46,11 @@ local tr = noctalia.tr
 local render
 
 local function config_path()
-  local s = snap
-  if s and type(s.config_path) == "string" and s.config_path ~= "" then return s.config_path end
-  return config.resolve()
+  return config.current(snap)
 end
 
 local function find_output(name)
-  if not (snap and snap.outputs) then return nil end
-  for _, out in ipairs(snap.outputs) do
-    if out.name == name then return out end
-  end
-  return nil
+  return snapshot_mod.find_output(snap and snap.outputs, name)
 end
 
 local function ensure_output()
@@ -140,7 +135,7 @@ local function ensure_preview(job)
   end
   if state.preview[job.key] ~= nil then return end
   state.preview[job.key] = "queued"
-  previews.request({
+  local accepted = previews.request({
     key = job.key,
     effect = job.effect,
     shader = job.shader,
@@ -148,11 +143,17 @@ local function ensure_preview(job)
     config_path = config_path(),
     size = job.size,
     frames = job.frames,
-    on_done = function(key, value, _err)
+    on_done = function(key, value, err)
+      if err == "cancelled" then
+        state.preview[key] = nil
+        return
+      end
       state.preview[key] = value or false
       if opened then render() end
     end,
   })
+  -- Queue full: the job was dropped, so forget the key and retry next render.
+  if accepted == false then state.preview[job.key] = nil end
 end
 
 local function load_inventories()
@@ -201,8 +202,11 @@ local function apply_changes()
   changes = apply.with_effect_shader_reset(changes, desired(out, "effect"))
   if #changes == 0 then return end
   for _, change in ipairs(changes) do
-    if change.key == "theme" and change.value == noctalia_theme.NAME then
-      ensure_live_theme()
+    if change.key == "theme" and change.value == noctalia_theme.NAME and not ensure_live_theme() then
+      state.message = tr("panel.theme_write_failed")
+      state.message_error = true
+      render()
+      return
     end
   end
 
@@ -214,7 +218,14 @@ local function apply_changes()
   local accepted = apply.run(config_path(), out.name, changes, function(result)
     state.busy = false
     if result and result.exitCode == 0 then
-      state.pending[out.name] = nil
+      -- Drop only what was sent; picks staged while busy must survive.
+      local staged = state.pending[out.name]
+      if staged then
+        for _, change in ipairs(changes) do
+          if staged[change.key] == change.value then staged[change.key] = nil end
+        end
+        if next(staged) == nil then state.pending[out.name] = nil end
+      end
       state.message = tr("panel.applied")
       state.message_error = false
       noctalia.state.set("refresh_tick", noctalia.nowMs())
@@ -368,13 +379,11 @@ local function swatches(theme)
   return boxes
 end
 
-local function health_glyph(out)
-  return health_mod.glyph(out.health)
-end
-
 local function card_media(key, width, height)
   local preview = state.preview[key]
-  if type(preview) == "string" then
+  -- "queued"/"off" are state strings, not image paths; only a real cached
+  -- path (or false) reaches the branches below.
+  if type(preview) == "string" and preview ~= "queued" and preview ~= "off" then
     return ui.image({ path = preview, width = width, height = height, radius = 6, fit = "cover" })
   end
   local glyph = "loader"
@@ -492,8 +501,6 @@ local function theme_entries()
       synthetic = true,
       colors = roles.colors,
       variant = roles.variant,
-      background = roles.background,
-      foreground = roles.foreground,
     },
   }
   for _, theme in ipairs(state.themes or {}) do
@@ -560,7 +567,7 @@ local function channel_value(out, index)
   local staged = state.pending[out.name]
   if staged and staged[key] ~= nil then return staged[key] end
   local group = out.params and out.params.shadertoy
-  return (group and group[key]) or ""
+  return (group and group["channel" .. index]) or ""
 end
 
 local function audio_value(out)
@@ -816,7 +823,7 @@ function render()
       end,
     })
     chips[#chips + 1] = ui.glyph({
-      name = health_glyph(candidate),
+      name = health_mod.glyph(candidate.health),
       size = 14,
       color = health_mod.color(candidate.health),
     })

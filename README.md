@@ -41,7 +41,7 @@ Requirements: hyprglaze with `--set` / `--dump -j` / `--status-file`
 ## Development
 
 ```sh
-lua tests/run.lua .          # 116 unit checks, no shell needed
+lua tests/run.lua .          # 220 unit checks, no shell needed
 tests/e2e.sh                 # unit suite + lint + nested Hyprland daemon run
 noctalia plugins lint hyprglaze
 ```

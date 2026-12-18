@@ -10,15 +10,15 @@ local inventory = require("./lib/inventory.luau")
 local snap = noctalia.state.get("hyprglaze")
 local effects, themes = nil, nil
 local last_error = nil
+local inventories_loading = false
+local last_inventory_try = 0
 
 noctalia.state.watch("hyprglaze", function(value)
   snap = value
 end)
 
 local function config_path()
-  local s = snap
-  if s and type(s.config_path) == "string" and s.config_path ~= "" then return s.config_path end
-  return config.resolve()
+  return config.current(snap)
 end
 
 local function output_name()
@@ -30,13 +30,22 @@ local function output_name()
 end
 
 local function load_inventories()
+  if inventories_loading then return end
+  inventories_loading = true
+  last_inventory_try = noctalia.nowMs()
+  local pending = 2
+  local function done()
+    pending = pending - 1
+    if pending == 0 then inventories_loading = false end
+  end
   inventory.fetch_effects(config_path(), function(list, err)
     effects, last_error = list, err
-    if list and #list > 0 then return end
+    done()
   end)
   inventory.fetch_themes(config_path(), function(list, err)
     themes = list
     if err then last_error = err end
+    done()
   end)
 end
 
@@ -115,7 +124,11 @@ local function apply_one(key, value, what)
     noctalia.notifyError(noctalia.tr("panel.title"), noctalia.tr("launcher.no_output"))
     return
   end
-  apply.run(config_path(), out, { { key = key, value = value } }, function(result)
+  local changes = apply.with_effect_shader_reset(
+    { { key = key, value = value } },
+    key == "effect" and value or nil
+  )
+  apply.run(config_path(), out, changes, function(result)
     if result and result.exitCode == 0 then
       noctalia.state.set("refresh_tick", noctalia.nowMs())
       noctalia.notify(noctalia.tr("panel.title"), what .. " → " .. out)
@@ -127,6 +140,13 @@ local function apply_one(key, value, what)
 end
 
 function onQuery(query)
+  -- Inventories load once at start; retry lazily (throttled, not per
+  -- keystroke) while either list is missing, e.g. after a failed fetch or
+  -- when the daemon gained effects after this provider loaded.
+  if (effects == nil or themes == nil)
+    and noctalia.nowMs() - last_inventory_try > 5000 then
+    load_inventories()
+  end
   local text = noctalia.string.trim(query)
   local rows
   local theme_query = string.match(text, "^theme%s+(.*)$")

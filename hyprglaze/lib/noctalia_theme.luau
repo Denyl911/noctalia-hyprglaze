@@ -79,19 +79,25 @@ function M.path()
   return home .. "/.config/hyprglaze/themes.json"
 end
 
+local tmp_counter = 0
+
 --- Merge the generated entry into the user themes file, keeping everything
 --- else. Atomic via temp + rename so a running daemon never reads half a file.
+--- An existing file that does not parse (or is not a list) aborts the write:
+--- overwriting it would silently drop every user theme.
 function M.write(roles)
   local path = M.path()
   local kept = {}
   local raw = noctalia.readFile(path)
   if type(raw) == "string" and raw ~= "" then
     local ok, decoded = pcall(function() return noctalia.json.decode(raw) end)
-    if ok and type(decoded) == "table" then
-      for _, item in ipairs(decoded) do
-        if type(item) ~= "table" or item.name ~= M.NAME then
-          kept[#kept + 1] = item
-        end
+    if not ok or type(decoded) ~= "table" or (decoded[1] == nil and next(decoded) ~= nil) then
+      noctalia.log("hyprglaze: refusing to overwrite unparseable themes file: " .. path)
+      return false
+    end
+    for _, item in ipairs(decoded) do
+      if type(item) ~= "table" or item.name ~= M.NAME then
+        kept[#kept + 1] = item
       end
     end
   end
@@ -99,7 +105,9 @@ function M.write(roles)
 
   local dir = string.match(path, "^(.*)/[^/]+$")
   if dir then noctalia.mkdirAll(dir) end
-  local tmp = path .. ".tmp"
+  tmp_counter = tmp_counter + 1
+  local suffix = tostring({}):match("0x(%x+)") or "x"
+  local tmp = path .. ".tmp." .. tostring(noctalia.nowMs()) .. "." .. tmp_counter .. "." .. suffix
   if not noctalia.writeFile(tmp, noctalia.json.encode(kept)) then return false end
   return noctalia.renameFile(tmp, path) ~= false
 end

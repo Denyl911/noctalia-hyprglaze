@@ -50,8 +50,6 @@ function M.themes_from(value)
       list[#list + 1] = {
         name = item.name,
         variant = type(item.variant) == "string" and item.variant or nil,
-        background = type(item.background) == "string" and item.background or nil,
-        foreground = type(item.foreground) == "string" and item.foreground or nil,
         colors = colors,
       }
     end

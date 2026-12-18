@@ -18,4 +18,13 @@ function M.resolve()
   return home .. "/.config/hypr/hyprglaze.toml"
 end
 
+--- The snapshot's config path when present (the service resolved it), else
+--- resolve locally. Shared by the panel and launcher wrappers.
+function M.current(snap)
+  if snap and type(snap.config_path) == "string" and snap.config_path ~= "" then
+    return snap.config_path
+  end
+  return M.resolve()
+end
+
 return M

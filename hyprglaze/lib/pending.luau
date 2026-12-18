@@ -70,14 +70,4 @@ function M.dirty(out, pending)
   return #M.changes(out, pending) > 0
 end
 
-function M.set(pending, key, value)
-  pending = pending or {}
-  pending[key] = value
-  return pending
-end
-
-local function param_value(out, key)
-  return normalized(current(out, key), key)
-end
-
 return M

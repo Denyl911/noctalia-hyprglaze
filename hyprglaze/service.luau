@@ -42,9 +42,22 @@ local config_path = config.resolve()
 local installed = noctalia.commandExists("hyprglaze")
 local started = {}
 local last = nil
+local last_key = nil
 local last_theme_sig = nil
+local wallpaper_off = {}
 
+-- Identical poll results must not republish: every publish re-renders the
+-- panel/widget/shortcut. Only updated_ms differs between identical polls,
+-- and a failed encode falls back to publishing (safe direction).
 local function publish(snap)
+  local copy = {}
+  for k, v in pairs(snap) do
+    if k ~= "updated_ms" then copy[k] = v end
+  end
+  local ok, key = pcall(function() return noctalia.json.encode(copy) end)
+  if not ok or type(key) ~= "string" then key = nil end
+  if key ~= nil and key == last_key then return end
+  last_key = key
   last = snap
   noctalia.state.set("hyprglaze", snap)
 end
@@ -70,12 +83,20 @@ local function read_statuses(outputs)
 end
 
 local function suppress_wallpaper(snap)
-  if not setting_bool("hide_noctalia_wallpaper", true) then return end
+  if not setting_bool("hide_noctalia_wallpaper", true) then
+    wallpaper_off = {}
+    return
+  end
+  local now_off = {}
   for _, out in ipairs(snap.outputs) do
     if out.instance then
-      noctalia.setWallpaperEnabled(out.name, false)
+      now_off[out.name] = true
+      if not wallpaper_off[out.name] then
+        noctalia.setWallpaperEnabled(out.name, false)
+      end
     end
   end
+  wallpaper_off = now_off
 end
 
 -- The live theme: rewrite the generated entry when the shell palette changes
@@ -95,18 +116,23 @@ local function sync_live_theme(snap)
   local roles = noctalia_theme.roles()
   local sig = noctalia_theme.signature(roles)
   if sig == last_theme_sig then return end
-  last_theme_sig = sig
 
+  -- Record the signature only after the write lands; a failed write (or a
+  -- failed nudge below) must retry on the next poll, not wait for the
+  -- palette to change again.
   if not noctalia_theme.write(roles) then
     noctalia.log("hyprglaze: could not write the live theme")
     return
   end
+  last_theme_sig = sig
   for _, out in ipairs(snap.outputs or {}) do
     if out.theme == noctalia_theme.NAME and out.instance then
       noctalia.runAsync({
         "hyprglaze", "--config", config_path, "--output", out.name,
         "--set", "theme=" .. fmt.toml_value(noctalia_theme.NAME),
-      })
+      }, function(result)
+        if not result or result.exitCode ~= 0 then last_theme_sig = nil end
+      end)
     end
   end
 end
@@ -124,7 +150,26 @@ local function maybe_start_missing(snap)
   end
 end
 
+-- Polls overlap easily (timer + refresh_tick + output changes). Running two
+-- dumps at once lets an older callback publish after a newer one, so queue
+-- at most one extra refresh behind the in-flight one.
+local refreshing = false
+local refresh_again = false
+
 local function refresh()
+  if refreshing then
+    refresh_again = true
+    return
+  end
+  refreshing = true
+  local function done()
+    refreshing = false
+    if refresh_again then
+      refresh_again = false
+      refresh()
+    end
+  end
+
   local outputs = noctalia.outputs() or {}
 
   if not installed then
@@ -136,6 +181,7 @@ local function refresh()
       instances = {},
       updated_ms = noctalia.nowMs(),
     })
+    done()
     return
   end
 
@@ -156,6 +202,7 @@ local function refresh()
       sync_live_theme(snap)
       suppress_wallpaper(snap)
       maybe_start_missing(snap)
+      done()
     end)
   end)
 end

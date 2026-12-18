@@ -5,6 +5,14 @@
 
 local M = {}
 
+function M.find_output(outputs, name)
+  if not (type(outputs) == "table" and name) then return nil end
+  for _, out in ipairs(outputs) do
+    if out.name == name then return out end
+  end
+  return nil
+end
+
 local function health_of(inst, status, dump_error)
   if dump_error then return "config-error" end
   if not inst then return "stopped" end
