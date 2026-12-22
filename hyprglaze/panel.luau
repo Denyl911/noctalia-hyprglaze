@@ -262,7 +262,7 @@ end
 
 local function label_row(key, value, color)
   return ui.row({ gap = 8, align = "center" }, {
-    ui.label({ text = tr(key), color = "on_surface_variant", width = 110 }),
+    ui.label({ text = tr(key), color = "on_surface_variant", width = 112 }),
     ui.label({ text = tostring(value), color = color or "on_surface" }),
   })
 end
@@ -322,7 +322,7 @@ end
 
 local function instance_content(out)
   local children = {
-    ui.label({ text = tr("instance.title") .. " · " .. tostring(out.name), fontWeight = "bold" }),
+    ui.label({ text = tostring(out.name), fontWeight = "bold" }),
     label_row("instance.health", out.health, health_mod.color(out.health)),
   }
   if out.reload_seq ~= nil then
@@ -332,13 +332,16 @@ local function instance_content(out)
     children[#children + 1] = ui.label({ text = tostring(out.last_error), color = "error", maxLines = 2 })
   end
   children[#children + 1] = ui.separator({ spacing = 4 })
+  if snap.config_path and snap.config_path ~= "" then
+    children[#children + 1] = label_row("settings.config_path.label", snap.config_path)
+  end
   if out.instance then
     children[#children + 1] = label_row("instance.pid", out.instance.pid)
     if out.instance.config then
       children[#children + 1] = label_row("instance.config", out.instance.config)
     end
     if out.instance.has_override then
-      children[#children + 1] = ui.label({ text = tr("panel.cli_override"), color = "error", fontSize = 11 })
+      children[#children + 1] = ui.label({ text = tr("panel.cli_override"), color = "error", fontSize = 12 })
     end
     local armed = state.confirm_stop and state.confirm_stop.output == out.name
       and noctalia.nowMs() < state.confirm_stop.until_ms
@@ -366,7 +369,7 @@ local function instance_content(out)
     })
   end
   if snap and snap.dump_error then
-    children[#children + 1] = ui.label({ text = tr("panel.dump_error") .. ": " .. tostring(snap.dump_error), color = "error", fontSize = 11 })
+    children[#children + 1] = ui.label({ text = tr("panel.dump_error") .. ": " .. tostring(snap.dump_error), color = "error", fontSize = 12 })
   end
   return ui.column({ gap = 8 }, children)
 end
@@ -384,7 +387,7 @@ local function card_media(key, width, height)
   -- "queued"/"off" are state strings, not image paths; only a real cached
   -- path (or false) reaches the branches below.
   if type(preview) == "string" and preview ~= "queued" and preview ~= "off" then
-    return ui.image({ path = preview, width = width, height = height, radius = 6, fit = "cover" })
+    return ui.image({ path = preview, width = width, height = height, radius = 8, fit = "cover" })
   end
   local glyph = "loader"
   local text = tr("preview.rendering")
@@ -396,32 +399,33 @@ local function card_media(key, width, height)
   return ui.column({
     width = width,
     height = height,
-    radius = 6,
-    fill = "surface_container",
+    radius = 8,
+    fill = "surface_container/0.35",
     align = "center",
     justify = "center",
     gap = 4,
   }, {
-    ui.glyph({ name = glyph, size = 18, color = "on_surface_variant" }),
-    ui.label({ text = text, fontSize = 10, color = "on_surface_variant" }),
+    ui.glyph({ name = glyph, size = 16, color = "on_surface_variant" }),
+    ui.label({ text = text, fontSize = 12, color = "on_surface_variant" }),
   })
 end
 
-local function preview_card(media, selected, title, subtitle, glyph_name, width, on_click)
+local function preview_card(media, selected, title, subtitle, width, on_click)
+  local has_subtitle = subtitle ~= nil and subtitle ~= ""
   return ui.column({
-    gap = 4,
-    padding = 5,
-    radius = 8,
+    gap = 8,
+    padding = 8,
+    radius = 12,
     width = width,
-    fill = selected and "primary/0.2" or "surface_container/0.35",
+    fill = selected and "surface_container" or "surface_container/0.35",
     onClick = on_click,
   }, {
     media,
-    ui.row({ gap = 4, align = "center" }, {
-      ui.glyph({ name = selected and "check" or glyph_name, size = 13, color = selected and "primary" or "on_surface_variant" }),
-      ui.label({ text = title, maxLines = 1, maxWidth = width - 58 }),
+    ui.row({ gap = 8, align = "center" }, {
+      selected and ui.glyph({ name = "check", size = 16, color = "primary" }) or ui.box({ width = 16, height = 16 }),
+      ui.label({ text = title, maxLines = 1, maxWidth = width - (has_subtitle and 138 or 48) }),
       ui.spacer({ flexGrow = 1 }),
-      ui.label({ text = subtitle or "", fontSize = 10, color = "on_surface_variant", maxLines = 1, maxWidth = 90 }),
+      ui.label({ text = subtitle or "", fontSize = 12, color = "on_surface_variant", maxLines = 1, maxWidth = 90 }),
     }),
   })
 end
@@ -438,18 +442,17 @@ local function effect_grid(out, items)
       local key = previews.effect_key(effect.name, theme)
       ensure_preview({ key = key, effect = effect.name, theme = theme, size = "320x180", frames = 40 })
       cells[#cells + 1] = preview_card(
-        card_media(key, 290, 163),
+        card_media(key, 272, 132),
         selected == effect.name,
         effect.name,
         effect.default_shader,
-        "sparkles",
-        300,
+        288,
         function()
           stage("effect", effect.name)
         end
       )
     end
-    rows[#rows + 1] = ui.row({ gap = 10, align = "start" }, cells)
+    rows[#rows + 1] = ui.row({ gap = 16, align = "start" }, cells)
     index = index + 3
   end
   return rows
@@ -462,11 +465,11 @@ local function theme_rows_paged(out, items)
     local is_selected = selected == theme.name
     rows[#rows + 1] = ui.row({
       key = "theme-" .. theme.name,
-      gap = 4,
+      gap = 8,
       align = "center",
-      padding = 6,
-      radius = 6,
-      fill = is_selected and "primary/0.2" or "surface_container/0.35",
+      padding = 8,
+      radius = 8,
+      fill = is_selected and "surface_container" or "surface_container/0.35",
       onClick = function()
         if theme.synthetic then
           if not noctalia_theme.write(noctalia_theme.roles()) then
@@ -479,13 +482,13 @@ local function theme_rows_paged(out, items)
         stage("theme", theme.name)
       end,
     }, {
-      ui.glyph({ name = is_selected and "check" or "palette", size = 14, color = is_selected and "primary" or "on_surface_variant" }),
-      ui.row({ gap = 3, align = "center" }, swatches(theme)),
+      is_selected and ui.glyph({ name = "check", size = 16, color = "primary" }) or ui.box({ width = 16, height = 16 }),
+      ui.row({ gap = 4, align = "center" }, swatches(theme)),
       ui.label({ text = theme.name }),
       ui.spacer({ flexGrow = 1 }),
       ui.label({
         text = (theme.synthetic and tr("panel.live_theme") or "") .. (theme.variant and (" " .. theme.variant) or ""),
-        fontSize = 11,
+        fontSize = 12,
         color = "on_surface_variant",
       }),
     })
@@ -545,18 +548,17 @@ local function shader_grid(out, items, cols)
       local key = previews.shader_key(item.file ~= "" and item.file or "bundled", theme)
       ensure_preview({ key = key, effect = "shadertoy", shader = item.file, theme = theme, size = "320x180", frames = 24 })
       cells[#cells + 1] = preview_card(
-        card_media(key, 275, 155),
+        card_media(key, 272, 132),
         current == item.file,
         item.name,
         "",
-        "file-code",
-        285,
+        288,
         function()
           stage("shader", item.file)
         end
       )
     end
-    rows[#rows + 1] = ui.row({ gap = 10, align = "start" }, cells)
+    rows[#rows + 1] = ui.row({ gap = 16, align = "start" }, cells)
     index = index + cols
   end
   return rows
@@ -602,9 +604,9 @@ local function shadertoy_content(out)
     ui.row({ gap = 8, align = "center" }, {
       ui.label({
         text = tr("panel.shader_now") .. ": " .. tostring(resolved),
-        fontSize = 11,
+        fontSize = 12,
         color = "on_surface_variant",
-        maxWidth = advanced and 300 or 560,
+        maxWidth = advanced and 440 or 800,
         maxLines = 1,
       }),
       ui.spacer({ flexGrow = 1 }),
@@ -625,7 +627,7 @@ local function shadertoy_content(out)
   if total == 0 then
     left[#left + 1] = ui.label({ text = tr("panel.no_matches"), color = "on_surface_variant" })
   else
-    left[#left + 1] = ui.row({ gap = 6, align = "center" }, {
+    left[#left + 1] = ui.row({ gap = 8, align = "center" }, {
       ui.button({
         text = "‹",
         variant = "ghost",
@@ -636,7 +638,7 @@ local function shadertoy_content(out)
           render()
         end,
       }),
-      ui.label({ text = tostring(first) .. "–" .. tostring(last) .. " / " .. tostring(total), fontSize = 11, color = "on_surface_variant" }),
+      ui.label({ text = tostring(first) .. "–" .. tostring(last) .. " / " .. tostring(total), fontSize = 12, color = "on_surface_variant" }),
       ui.button({
         text = "›",
         variant = "ghost",
@@ -650,15 +652,15 @@ local function shadertoy_content(out)
     })
   end
   if state.shaders_error then
-    left[#left + 1] = ui.label({ text = tr("panel.shaders_error") .. ": " .. state.shaders_error, color = "error", fontSize = 11 })
+    left[#left + 1] = ui.label({ text = tr("panel.shaders_error") .. ": " .. state.shaders_error, color = "error", fontSize = 12 })
   elseif not state.shaders then
-    left[#left + 1] = ui.label({ text = tr("panel.loading"), color = "on_surface_variant", fontSize = 11 })
+    left[#left + 1] = ui.label({ text = tr("panel.loading"), color = "on_surface_variant", fontSize = 12 })
   end
 
   if not advanced then
-    -- 960, not the full 976 inner width: the row's hover/focus ring on the
-    -- right-hand button must not paint past the panel surface.
-    return ui.column({ gap = 6, width = 960, clip = true }, left)
+    -- Full inner width (1000 - 2*16 padding); clip keeps the right-hand
+    -- button's hover/focus ring inside the panel surface.
+    return ui.column({ gap = 8, width = 968, clip = true }, left)
   end
 
   local channels = {
@@ -667,8 +669,8 @@ local function shadertoy_content(out)
   for index = 0, 3 do
     local key = "shadertoy.channel" .. index
     local value = channel_value(out, index)
-    channels[#channels + 1] = ui.row({ gap = 6, align = "center" }, {
-      ui.label({ text = "iCh" .. index, width = 32, color = "on_surface_variant", fontSize = 11 }),
+    channels[#channels + 1] = ui.row({ gap = 8, align = "center" }, {
+      ui.label({ text = "iCh" .. index, width = 32, color = "on_surface_variant", fontSize = 12 }),
       ui.input({
         key = "chan" .. index .. "-" .. out.name,
         value = value,
@@ -701,13 +703,13 @@ local function shadertoy_content(out)
   })
   channels[#channels + 1] = ui.label({
     text = tr("panel.channels_hint"),
-    fontSize = 11,
+    fontSize = 12,
     color = "on_surface_variant",
     maxLines = 3,
   })
 
-  return ui.row({ gap = 12, align = "start", clip = true }, {
-    ui.column({ gap = 6, width = 610, clip = true }, left),
+  return ui.row({ gap = 16, align = "start", clip = true }, {
+    ui.column({ gap = 8, width = 592, clip = true }, left),
     ui.column({ gap = 8, flexGrow = 1 }, channels),
   })
 end
@@ -744,7 +746,7 @@ local function page_rows(items, page_size, row_builder)
     children[#children + 1] = ui.label({ text = tr("panel.no_matches"), color = "on_surface_variant" })
     return children
   end
-  children[#children + 1] = ui.row({ gap = 6, align = "center" }, {
+  children[#children + 1] = ui.row({ gap = 8, align = "center" }, {
     ui.button({
       text = "‹",
       variant = "ghost",
@@ -756,7 +758,7 @@ local function page_rows(items, page_size, row_builder)
         render()
       end,
     }),
-    ui.label({ text = tostring(first) .. "–" .. tostring(last) .. " / " .. tostring(total), fontSize = 11, color = "on_surface_variant" }),
+    ui.label({ text = tostring(first) .. "–" .. tostring(last) .. " / " .. tostring(total), fontSize = 12, color = "on_surface_variant" }),
     ui.button({
       text = "›",
       variant = "ghost",
@@ -776,12 +778,12 @@ function render()
   if not opened then return end
 
   local header = {
-    ui.glyph({ name = "sparkles", size = 18 }),
+    ui.glyph({ name = "sparkles", size = 16 }),
     ui.label({ text = tr("panel.title"), fontSize = 18, fontWeight = "bold" }),
     ui.spacer({ flexGrow = 1 }),
   }
   if previews.busy() then
-    header[#header + 1] = ui.label({ text = tr("preview.queue"), fontSize = 11, color = "on_surface_variant" })
+    header[#header + 1] = ui.label({ text = tr("preview.queue"), fontSize = 12, color = "on_surface_variant" })
   end
   header[#header + 1] = ui.button({ text = tr("panel.refresh"), variant = "secondary", controlSize = "sm", onClick = refresh })
   header[#header + 1] = ui.button({ text = tr("panel.settings"), variant = "ghost", controlSize = "sm", onClick = function()
@@ -794,12 +796,12 @@ function render()
 
   if not snap then
     children[#children + 1] = ui.label({ text = tr("panel.waiting") })
-    panel.render(ui.column({ gap = 10, padding = 12 }, children))
+    panel.render(ui.column({ gap = 12, padding = 16 }, children))
     return
   end
   if snap.installed == false then
     children[#children + 1] = ui.label({ text = tr("panel.not_installed"), color = "error" })
-    panel.render(ui.column({ gap = 10, padding = 12 }, children))
+    panel.render(ui.column({ gap = 12, padding = 16 }, children))
     return
   end
 
@@ -824,7 +826,7 @@ function render()
     })
     chips[#chips + 1] = ui.glyph({
       name = health_mod.glyph(candidate.health),
-      size = 14,
+      size = 16,
       color = health_mod.color(candidate.health),
     })
   end
@@ -832,7 +834,7 @@ function render()
 
   if not out then
     children[#children + 1] = ui.label({ text = tr("panel.no_outputs") })
-    panel.render(ui.column({ gap = 10, padding = 12 }, children))
+    panel.render(ui.column({ gap = 12, padding = 16 }, children))
     return
   end
 
@@ -846,7 +848,6 @@ function render()
   }
   if shader_effect then tabs[#tabs + 1] = tab_button("shadertoy", tr("panel.shadertoy")) end
   tabs[#tabs + 1] = ui.spacer({ flexGrow = 1 })
-  tabs[#tabs + 1] = ui.label({ text = tostring(snap.config_path or ""), fontSize = 11, color = "on_surface_variant" })
   children[#children + 1] = ui.row({ gap = 8, align = "center" }, tabs)
 
   if state.tab ~= "instance" then
@@ -914,7 +915,7 @@ function render()
     }),
   }
   if dirty and staged and (staged.effect or staged.theme or staged.shader) then
-    footer[#footer + 1] = ui.label({ text = "(" .. tr("panel.staged") .. ")", fontSize = 11, color = "on_surface_variant" })
+    footer[#footer + 1] = ui.label({ text = "(" .. tr("panel.staged") .. ")", fontSize = 12, color = "on_surface_variant" })
   end
   footer[#footer + 1] = ui.spacer({ flexGrow = 1 })
   footer[#footer + 1] = ui.button({
@@ -936,11 +937,11 @@ function render()
     children[#children + 1] = ui.label({
       text = state.message,
       color = state.message_error and "error" or "on_surface_variant",
-      fontSize = 11,
+      fontSize = 12,
     })
   end
 
-  panel.render(ui.column({ gap = 8, padding = 12 }, children))
+  panel.render(ui.column({ gap = 12, padding = 16 }, children))
 end
 
 function onOpen(_context)

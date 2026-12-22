@@ -449,7 +449,7 @@ local health = load("health")
 eq(health.glyph("ok"), "circle-check", "health ok glyph")
 eq(health.glyph("error"), "alert-triangle", "health error glyph")
 eq(health.glyph("stale"), "clock-exclamation", "health stale glyph")
-eq(health.color("ok"), "primary", "health ok color")
+eq(health.color("ok"), "on_surface_variant", "health ok color")
 eq(health.color("config-error"), "error", "health config-error color")
 eq(health.color("stopped"), "on_surface_variant", "health stopped color")
 

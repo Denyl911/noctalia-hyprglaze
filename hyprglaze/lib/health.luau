@@ -11,7 +11,6 @@ function M.glyph(health)
 end
 
 function M.color(health)
-  if health == "ok" then return "primary" end
   if health == "error" or health == "config-error" then return "error" end
   return "on_surface_variant"
 end

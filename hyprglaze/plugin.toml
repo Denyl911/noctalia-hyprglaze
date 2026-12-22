@@ -72,7 +72,7 @@ default = true
 id = "picker"
 entry = "panel.luau"
 width = 1000
-height = 720
+height = 768
 placement = "floating"
 position = "center"
 

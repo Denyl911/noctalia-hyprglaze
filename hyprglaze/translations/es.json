@@ -21,8 +21,8 @@
   "panel.not_installed": "hyprglaze no está instalado o no está en PATH",
   "panel.dump_error": "No se puede leer la config",
   "panel.instance": "Instancia",
-  "panel.no_instance": "sin instancia en ejecución",
-  "panel.cli_override": "lanzada con flags de CLI",
+  "panel.no_instance": "Sin instancia en ejecución",
+  "panel.cli_override": "Lanzada con flags de CLI",
   "widget.health": "Estado",
   "shortcut.label": "Hyprglaze",
   "settings.config_path.label": "Archivo de config",
@@ -77,7 +77,7 @@
   "launcher.no_output": "No hay salida enfocada donde aplicar",
   "launcher.failed": "Error al aplicar",
   "preview.rendering": "Generando…",
-  "preview.unavailable": "sin preview",
+  "preview.unavailable": "Sin preview",
   "preview.queue": "Generando previews…",
   "panel.live_theme": "en vivo",
   "panel.theme_write_failed": "No se pudo escribir el tema en vivo",
@@ -85,7 +85,7 @@
   "settings.follow_noctalia_theme.description": "Mantiene el tema “Noctalia (live)” sincronizado con la paleta del shell.",
   "panel.show_channels": "Canales y audio",
   "panel.hide_channels": "Ocultar canales",
-  "preview.disabled": "previews desactivados",
+  "preview.disabled": "Previews desactivados",
   "settings.generate_previews.label": "Generar previews",
   "settings.generate_previews.description": "Renderiza miniaturas de efectos y shaders (pocos frames a baja resolución, espaciados). Desactívalo en equipos lentos."
 }
