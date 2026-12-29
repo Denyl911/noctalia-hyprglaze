@@ -52,6 +52,7 @@ function M.build(opts)
       shader_resolved = resolved and resolved.shader_resolved or (dump and dump.shader_resolved),
       theme = resolved and resolved.theme or (dump and dump.theme),
       params = resolved and resolved.params or (dump and dump.params),
+      cursor = resolved and resolved.cursor or (dump and dump.cursor),
       reload_seq = status and status.reload_seq,
       ok = status and status.ok,
       last_error = status and (status.last_error or status["error"]),

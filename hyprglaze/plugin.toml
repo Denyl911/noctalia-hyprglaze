@@ -62,6 +62,23 @@ description_key = "settings.follow_noctalia_theme.description"
 default = true
 
 [[setting]]
+key = "cursor_sensitivity"
+type = "double"
+label_key = "settings.cursor_sensitivity.label"
+description_key = "settings.cursor_sensitivity.description"
+default = 1.0
+min = 0.0
+max = 3.0
+step = 0.1
+
+[[setting]]
+key = "cursor_ignore_in_window"
+type = "bool"
+label_key = "settings.cursor_ignore_in_window.label"
+description_key = "settings.cursor_ignore_in_window.description"
+default = false
+
+[[setting]]
 key = "notify_on_apply"
 type = "bool"
 label_key = "settings.notify_on_apply.label"

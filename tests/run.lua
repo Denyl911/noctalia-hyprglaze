@@ -73,6 +73,7 @@ local DUMP_FIXTURE = {
       shader_resolved = "/home/tester/shaders/Auroras.frag",
       theme = "Nord",
       params = { shadertoy = { channel0 = "/home/tester/noise.png", audio = true } },
+      cursor = { smoothing = 0.0, sensitivity = 2.5, ignore_in_window = true },
     },
   },
 }
@@ -205,6 +206,7 @@ eq(fmt.toml_string("a\nb"), '"a\\nb"', "fmt escapes newlines")
 eq(fmt.toml_value(true), "true", "fmt booleans")
 eq(fmt.toml_value(false), "false", "fmt booleans false")
 eq(fmt.toml_value(0.25), "0.25", "fmt numbers")
+eq(fmt.toml_value(2.0), "2.0", "fmt keeps slider floats decimal")
 eq(fmt.toml_string("a\1b"), '"a\\u0001b"', "fmt escapes other control chars")
 eq(fmt.toml_string("a\127b"), '"a\\u007Fb"', "fmt escapes DEL")
 eq(fmt.toml_string('x"\1\ty'), '"x\\"\\u0001\\ty"', "fmt escapes mixed quote, control and tab")
@@ -297,6 +299,8 @@ eq(built.outputs[1].health, "error", "snapshot reports status error")
 eq(built.outputs[1].last_error, "UnexpectedToken", "snapshot exposes last_error")
 eq(built.outputs[1].instance.pid, 1234, "snapshot exposes the instance")
 eq(built.outputs[1].params.shadertoy.channel0, "/home/tester/noise.png", "snapshot exposes per-output params")
+eq(built.outputs[1].cursor.sensitivity, 2.5, "snapshot exposes per-output cursor sensitivity")
+eq(built.outputs[1].cursor.ignore_in_window, true, "snapshot exposes per-output cursor ignore")
 eq(built.outputs[1].shader, "/home/tester/shaders/Auroras.frag", "snapshot exposes the explicit shader")
 eq(built.outputs[1].shader_resolved, "/home/tester/shaders/Auroras.frag", "snapshot exposes the resolved shader")
 eq(built.outputs[2].effect, "particles", "snapshot falls back to the base effect")
@@ -429,6 +433,7 @@ local param_changes = pending.changes(st_out, {
 eq(#param_changes, 2, "pending emits only changed params")
 eq(param_changes[1].key, "shadertoy.audio", "pending orders params by key")
 eq(param_changes[2].key, "shadertoy.channel1", "pending emits channel change")
+
 
 --------------------------------------------------------------------- actions --
 local actions = load("actions")

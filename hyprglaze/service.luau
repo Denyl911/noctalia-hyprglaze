@@ -7,6 +7,7 @@
 --   refresh   poll now
 --   selftest  write the last snapshot to the plugin data dir
 
+local apply = require("./lib/apply.luau")
 local config = require("./lib/config.luau")
 local dump = require("./lib/dump.luau")
 local fmt = require("./lib/fmt.luau")
@@ -27,6 +28,50 @@ local function setting_bool(key, fallback)
   local v = noctalia.getConfig(key)
   if type(v) == "boolean" then return v end
   return fallback
+end
+
+-- Plugin settings are global; the daemon is per-output. The snapshot holds
+-- each output's resolved cursor values, so a key is only rewritten when it
+-- actually differs there (no clobbering manual TOML edits on every poll).
+local cursor_sig = nil
+
+local function setting_double(key, fallback)
+  local v = noctalia.getConfig(key)
+  if type(v) == "number" then return v end
+  return fallback
+end
+
+local function sync_cursor(snap)
+  local sens = setting_double("cursor_sensitivity", 1.0)
+  if sens < 0 or sens > 3 then sens = 1.0 end
+  local ignore = setting_bool("cursor_ignore_in_window", false)
+  local sig = tostring(sens) .. "|" .. tostring(ignore)
+  -- Adopt the signature from the first snapshot without writing: the
+  -- settings are the declared defaults then, and a dump that lacks the
+  -- cursor block must not trigger writes either.
+  if cursor_sig == nil then
+    cursor_sig = sig
+    return
+  end
+  if sig == cursor_sig then return end
+  cursor_sig = sig
+  for _, out in ipairs(snap.outputs or {}) do
+    local cur = out.cursor or {}
+    local changes = {}
+    if cur.sensitivity ~= sens then
+      changes[#changes + 1] = { key = "cursor.sensitivity", value = sens }
+    end
+    local cur_ignore = cur.ignore_in_window == true
+    if cur_ignore ~= ignore then
+      changes[#changes + 1] = { key = "cursor.ignore_in_window", value = ignore }
+    end
+    if #changes > 0 then
+      local sent = apply.run(config_path, out.name, changes, function(result)
+        if not result or result.exitCode ~= 0 then cursor_sig = nil end
+      end)
+      if not sent then cursor_sig = nil end
+    end
+  end
 end
 
 local function poll_interval()
@@ -199,6 +244,7 @@ local function refresh()
         now = noctalia.nowMs(),
       })
       publish(snap)
+      sync_cursor(snap)
       sync_live_theme(snap)
       suppress_wallpaper(snap)
       maybe_start_missing(snap)
@@ -221,6 +267,7 @@ function onOutputsChanged()
 end
 
 function onConfigChanged()
+  cursor_sig = nil
   noctalia.setUpdateInterval(poll_interval())
   config_path = config.resolve()
   installed = noctalia.commandExists("hyprglaze")

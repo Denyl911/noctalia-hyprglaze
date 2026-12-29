@@ -38,7 +38,13 @@ function M.toml_value(value)
   local t = type(value)
   if t == "string" then return M.toml_string(value) end
   if t == "boolean" then return value and "true" or "false" end
-  if t == "number" then return tostring(value) end
+  if t == "number" then
+    local s = tostring(value)
+    -- Integral floats from a slider ("2") would write an integer where the
+    -- daemon expects a float; keep the decimal point.
+    if not s:find("[%.eE]") then s = s .. ".0" end
+    return s
+  end
   error("unsupported TOML value type: " .. t)
 end
 

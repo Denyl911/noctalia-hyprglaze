@@ -905,6 +905,7 @@ function render()
     end
   end
 
+
   local staged = state.pending[out.name]
   local dirty = pending_mod.dirty(out, staged)
   children[#children + 1] = ui.separator({ spacing = 4 })

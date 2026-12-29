@@ -1,7 +1,8 @@
 --!nonstrict
 -- Staged changes per output. Pure: the panel stages effect/theme/shader picks
 -- and `shadertoy.*` parameters, and applies only what differs from the daemon's
--- resolved state.
+-- resolved state. Cursor sensitivity/ignore live in plugin settings (the
+-- service syncs them into the config), not in the panel.
 --
 -- Shadertoy keys are dotted (`shadertoy.channel0`, `shadertoy.audio`), which is
 -- exactly the `--set` path the daemon writes under [outputs."<name>".shadertoy].
