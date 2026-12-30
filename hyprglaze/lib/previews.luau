@@ -66,20 +66,39 @@ end
 --- Delete cached renders from older recipe versions (their names carry an
 --- old `_v<N>` and no current digest), plus their sidecars. Runs after a
 --- successful render, when the directory is being touched anyway.
+--- Bounded per call: with ~1000 cached thumbnails the full scan inside an
+--- async callback exceeded Noctalia's CPU budget and got the panel
+--- disabled, so each call only walks a slice and removes a few files.
+local PRUNE_SLICE = 120
+local PRUNE_MAX_REMOVE = 24
+local prune_cursor = 1
+
 function M.prune_old()
   if not (noctalia.listDir and noctalia.removeFile) then return end
   local dir = M.data_dir()
   if not dir then return end
   local names = noctalia.listDir(dir)
-  if not names then return end
-  -- Current files end in "-<digest1>-<digest2>.png" (the slug part may be
-  -- truncated before the _v<N> marker on long keys, so key on the digest).
-  for _, name in ipairs(names) do
+  if not names or #names == 0 then return end
+  if prune_cursor > #names then prune_cursor = 1 end
+  local removed = 0
+  local scanned = 0
+  local i = prune_cursor
+  while scanned < PRUNE_SLICE and removed < PRUNE_MAX_REMOVE do
+    local name = names[i]
+    if not name then break end
+    scanned = scanned + 1
+    -- Current files end in "-<digest1>-<digest2>.png" (the slug part may be
+    -- truncated before the _v<N> marker on long keys, so key on the digest).
     if string.sub(name, -4) == ".png" and not string.find(name, "-%d+%-%d+%.png$") then
       noctalia.removeFile(dir .. "/" .. name)
       noctalia.removeFile(dir .. "/" .. name .. ".json")
+      removed = removed + 1
     end
+    i = i + 1
+    if i > #names then i = 1 end
+    if scanned >= #names then break end
   end
+  prune_cursor = i
 end
 
 function M.argv(job, path)
